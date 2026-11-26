@@ -167,7 +167,7 @@ python tools/check-copy-sync.py               # 校验标题/副标题/正文与
 
 | 版本 | 文件 | 用途 |
 |---|---|---|
-| 带配乐 | `renders/final.mp4` | 自合成 128BPM 电子鼓点，**无版权**，可直接发 |
+| 带配乐 | `renders/final.mp4` | `tools/make-edm.py` **合成的 128BPM 鼓点**，工具自产、无第三方音乐素材，可直接发 |
 | 留白 | `renders/final-blank.mp4` | 只有人声，音乐轨 −180dB，发布时挂平台曲库 |
 
 ```bash
@@ -175,10 +175,29 @@ python tools/make-edm.py audio/bgm/edm-cut.wav --bpm 128 --dur 18 --at 1.15
 python tools/make-blanktrack.py --workers 8
 ```
 
+> **别把"无版权"说成"整仓无版权"**：`audio/bgm/real/` 里那 5 首真实曲目是
+> **Kevin MacLeod (incompetech.com)，CC BY 4.0，必须署名**（见该目录 `ATTRIBUTION.txt`）。
+> 它们只用于 `mix-real-demo.py` / `phone-speaker-test.py` / `compare-real-vs-synth.py`
+> 这类对比测试，**不进交付成片**。一旦你要用真实曲目出片，署名行必须跟着文案走。
+> 代码是 MIT，音频不是 MIT —— 仓库根 `NOTICE.md` 已分开声明。
+
 **为什么要留白版**：抖音星图官方规则——只有站内「品牌精选」曲库免授权，站外内嵌火爆原曲属未授权，发布后有下架限流风险。
 留白版让用户在 App 里挂曲，既用上平台热门 BGM，又不侵权。
 
 配乐卡点：`offset = 首个镜头时刻 % 拍长`，保证重音落在切点上。
+
+### 署名强制（自动，不靠人记）
+
+```bash
+python tools/bgm_attribution.py --report ../video-batch   # 全量看：哪些工程用了真实曲目
+python tools/bgm_attribution.py --kind ../video-batch/<工程>   # 单个工程：real / synth / unknown
+python tools/bgm_attribution.py --check out/发布包        # 缺署名即 exit 1
+```
+
+- `batch-copy.py` / `build-mobile-pack.py` 已内置：按工程判定 `real/synth/unknown`，自动把对应署名行写进文案；
+- `build-mobile-pack.py` 遇到缺署名会**中断并 exit 1**，不会产出可直接发布的 txt；
+- 判定为 `unknown` 的工程（识别不出配乐来源）一律按"必须人工核对"处理。
+
 
 ---
 
@@ -243,9 +262,11 @@ python tools/build-mobile-pack.py
 python tools/check-subs-sync.py      # 画面字幕 = 解说（源数据比对）
 python tools/check-sub-presence.py   # 逐条抽帧，确认字幕没丢
 python tools/check-voice.py          # 0–18s 无静音断档
+python tools/check-license.py        # 许可闸门：无许可仓库不放行
+python tools/bgm_attribution.py --check out/发布包   # 配乐署名齐不齐
 ```
 
-三条全绿再发。实测这套检查抓到过两条真 bug：长句超出卡片、交叠窗空帧。
+五条全绿再发。实测这套检查抓到过两条真 bug：长句超出卡片、交叠窗空帧。
 
 ### 内容风险自查
 
@@ -288,7 +309,62 @@ python tools/make-player.py       # 生成本地播放器（可点播、连播�
 
 ---
 
-## 十、目录
+## 十、合规与许可（对外交付 / 上架售卖必读）
+
+这套工具处理的是**别人的开源项目**，成片要对外发布甚至售卖，就必须先把三件事做实。
+
+### 1. 许可闸门（不出片前先过）
+
+```bash
+python tools/fetch-licenses.py        # 拉许可证进 video-batch/licenses.json（可续跑；有 GITHUB_TOKEN 更快）
+python tools/check-license.py         # OK / REVIEW / BLOCK 三档
+python tools/check-license.py --strict # copyleft 也算不放行
+```
+
+| 结论 | 含义 | 处理 |
+|---|---|---|
+| OK | MIT / Apache-2.0 / BSD / ISC / MPL / Unlicense / CC0 | 可出片 |
+| REVIEW | GPL / AGPL / LGPL 或自定义许可 | 可出片，但**画面别整段搬 README 正文、图片、logo** |
+| BLOCK | 无 LICENSE / 许可未知 / 拉取失败 | 不出片；确认风险后写进 `video-batch/licenses-allow.txt`（`owner/repo<TAB>理由`） |
+
+`extract-content.mjs` 也会把许可写进 `content.json.license`，并支持 `--strict`（不宽松就 exit 3）。
+**没有 LICENSE 的仓库 = 默认「保留所有权利」**，这是最容易被投诉的一类。
+
+### 2. 截图里的第三方元素
+
+开场证据卡用真实 GitHub 仓库页截图，里面有 GitHub 的界面商标、作者头像、项目 logo、README 正文。
+
+- 别人的 logo / 头像 / README 图片 **不要整块保留**，统一降级为文字卡或做模糊；
+- 只保留事实性信息：仓库名、star 数、语言、上线时间（这些可引用）；
+- 商品页和样例片标注「截图仅作功能演示，版权归原作者」；
+- **不要**说"官方""合作""授权"之类，容易和别人的服务混淆。
+
+### 3. AI 生成标识
+
+成片是合成配音 + 模板渲染，属 AI 生成内容。发布时：
+
+- 画面固定角标标「AI 生成」，视频元数据里带生成标识；
+- 发布文案里写一句 AI 辅助生成说明；
+- 对外售卖"出片能力"（而不是只卖成品）时，另行评估备案义务。
+
+### 4. 配音通道
+
+`edge-tts` 属消费级边缘通道，**只适合自用/测试**。对外交付或售卖时换成有明确商用授权的 TTS，或让买方自备配音，并保留采购凭证。
+
+### 5. 音视频/字体素材的许可边界
+
+| 素材 | 许可 | 交付时要注意 |
+|---|---|---|
+| `audio/bgm/real/*.mp3` | Kevin MacLeod，CC BY 4.0 | 用就得署名；不进交付成片 |
+| `tools/make-edm.py` 合成鼓点 | 工具自产 | 可自由使用 |
+| `engine/` 下 Noto / Lora / JetBrainsMono 等字体 | OFL | 分发时保留 `OFL-*.txt` |
+| `examples/samples/*.mp4` | 自制演示 | 对外展示时注明是演示 |
+
+仓库根 `NOTICE.md` 已把"代码 MIT / 音频 CC BY / 字体 OFL"分开写清，别再用"整仓 MIT"对外表述。
+
+---
+
+## 十一、目录
 
 ```
 skills/github-to-video/SKILL.md   本文件
