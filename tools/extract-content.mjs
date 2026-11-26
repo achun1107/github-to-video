@@ -12,11 +12,62 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
 const dir = process.argv[2];
-if (!dir) { console.error('用法: node extract-content.mjs <仓库目录> [-o 输出]'); process.exit(2); }
+if (!dir) { console.error('用法: node extract-content.mjs <仓库目录> [-o 输出] [--strict]'); process.exit(2); }
 const outIdx = process.argv.indexOf('-o');
 const out = outIdx > 0 ? process.argv[outIdx + 1] : join(dir, 'content.json');
+const STRICT = process.argv.includes('--strict');
 
 const read = f => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
+
+/* ---------- license：从本地克隆的 LICENSE / COPYING 判定，供发布前闸门使用 ---------- */
+const LIC_CANDIDATES = [
+  'LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENSE.rst', 'COPYING', 'COPYING.md',
+  'LICENSE-MIT', 'LICENSE-APACHE', 'LICENCE', 'UNLICENSE',
+];
+// 拍片（引用/介绍/截图）可安全处理的许可；copyleft 与未知都要人工过一眼
+const PERMISSIVE = new Set([
+  'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'MPL-2.0',
+  'Unlicense', 'CC0-1.0', '0BSD', 'BSL-1.0', 'Zlib',
+]);
+
+function classifyLicense(text) {
+  const t = text;
+  if (/GNU AFFERO GENERAL PUBLIC LICENSE/i.test(t)) return 'AGPL-3.0';
+  if (/GNU LESSER GENERAL PUBLIC LICENSE/i.test(t)) return 'LGPL-3.0';
+  if (/GNU GENERAL PUBLIC LICENSE/i.test(t)) return /Version 2/i.test(t) ? 'GPL-2.0' : 'GPL-3.0';
+  if (/Apache License[\s,]*Version 2\.0/i.test(t)) return 'Apache-2.0';
+  if (/Mozilla Public License/i.test(t)) return 'MPL-2.0';
+  if (/Permission is hereby granted, free of charge/i.test(t)) return 'MIT';
+  if (/Redistribution and use in source and binary forms/i.test(t)) {
+    return /Neither the name|names of its contributors/i.test(t) ? 'BSD-3-Clause' : 'BSD-2-Clause';
+  }
+  if (/Permission to use, copy, modify, and\/?or distribute/i.test(t)) return 'ISC';
+  if (/This is free and unencumbered software released into the public domain/i.test(t)) return 'Unlicense';
+  if (/CC0 1\.0 Universal/i.test(t)) return 'CC0-1.0';
+  if (/Boost Software License/i.test(t)) return 'BSL-1.0';
+  return 'NOASSERTION';
+}
+
+function detectLicense(repoDir) {
+  for (const name of LIC_CANDIDATES) {
+    const p = join(repoDir, name);
+    if (!existsSync(p)) continue;
+    const text = readFileSync(p, 'utf8');
+    const spdx = classifyLicense(text);
+    return {
+      spdx,
+      file: name,
+      permissive: PERMISSIVE.has(spdx),
+      risk: PERMISSIVE.has(spdx) ? 'ok'
+        : spdx === 'NOASSERTION' ? 'unknown-license-text'
+        : spdx === 'NONE' ? 'no-license'
+        : 'copyleft',
+    };
+  }
+  // 没有许可文件 = 默认「保留所有权利」，最危险
+  return { spdx: 'NONE', file: '', permissive: false, risk: 'no-license' };
+}
+
 
 /* ---------- frontmatter（只认 hero / features 这两种结构） ---------- */
 function frontmatter(text) {
@@ -99,6 +150,7 @@ if (existsSync(join(dir, 'package.json'))) {
 
 const content = {
   repo,
+  license: detectLicense(dir),
   name: hero.name || repo,
   headline: hero.text || '',
   tagline: hero.tagline || '',
@@ -117,3 +169,14 @@ console.log(`content -> ${out}`);
 console.log(`  站点: ${content.name}`);
 console.log(`  标题: ${content.headline}`);
 console.log(`  目录: ${content.chapters.length} 条，特性: ${content.features.length} 条`);
+
+const lic = content.license;
+console.log(`  许可: ${lic.spdx}${lic.file ? ` (${lic.file})` : ' (无许可文件)'}`);
+if (!lic.permissive) {
+  console.warn(`  ⚠️  许可风险: ${lic.risk} —— 该仓库出片前必须人工确认，`
+    + `无 LICENSE 的仓库默认「保留所有权利」；画面里不要整段复制其 README/图片/logo。`);
+  if (STRICT) {
+    console.error('  --strict: 许可未通过，退出 3');
+    process.exit(3);
+  }
+}

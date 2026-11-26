@@ -13,6 +13,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bgm_attribution import kind_of_project, line_for  # noqa: E402
+
 SRC = Path(__file__).resolve().parent.parent
 OUT = SRC / 'out' / '发布包'
 
@@ -121,6 +124,8 @@ def main():
         p['sub'] = it['sub']
         p['n'] = n
         p['dir'] = it['dir']
+        # 配乐署名（合规）：合成鼓点标自产；真实曲目必须带 CC BY 4.0 署名
+        p['music'] = line_for(kind_of_project(proj))
         packs.append(p)
 
     # 单条
@@ -132,6 +137,8 @@ def main():
 
 ## 正文
 {p['body']}
+
+{p['music']}
 
 ## 话题
 {p['tags']}
@@ -151,6 +158,7 @@ video-batch/{p['dir']}
         total.append(f"\n---\n\n## {p['n']:03d} · {p['repo']} · {p['stars']} ★\n")
         total.append(f"**标题**：{p['title']}\n\n")
         total.append(f"**正文**\n\n```\n{p['body']}\n```\n\n")
+        total.append(f"**配乐**：{p['music']}\n\n")
         total.append(f"**话题**：{p['tags']}\n\n")
         total.append(f"**封面**：{p['cover'].replace(chr(10), ' ｜ ')}\n")
     (OUT / '抖音发布包-100组.md').write_text(''.join(total), encoding='utf-8')
@@ -158,10 +166,10 @@ video-batch/{p['dir']}
     # CSV 排期
     with open(OUT / '发布清单.csv', 'w', newline='', encoding='utf-8-sig') as fh:
         w = csv.writer(fh)
-        w.writerow(['序号', '仓库', '星数', '标题', '话题', '上线日期', '语言', '工程目录'])
+        w.writerow(['序号', '仓库', '星数', '标题', '话题', '上线日期', '语言', '工程目录', '配乐署名'])
         for p in packs:
             w.writerow([p['n'], p['repo'], p['stars'], p['title'], p['tags'],
-                        p['created'], p['lang'], p['dir']])
+                        p['created'], p['lang'], p['dir'], p['music']])
 
     print(f'生成 {len(packs)} 组 → {OUT}')
     print(f'  抖音发布包-100组.md / 发布清单.csv / {len(packs)} 个单条 .md')

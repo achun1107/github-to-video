@@ -14,7 +14,11 @@
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bgm_attribution import AttributionMissing, check_text, kind_of_project, line_for  # noqa: E402
 
 SRC = Path(__file__).resolve().parent.parent
 ROOT = SRC.parent
@@ -57,6 +61,7 @@ def main():
     PACK.mkdir(parents=True, exist_ok=True)
 
     made, all_txt = 0, []
+    failed = []
     for it in idx:
         n = it['i'] + 1
         d = it['dir']
@@ -70,6 +75,15 @@ def main():
 
         hardlink_or_copy(video, PACK / f'{base}.mp4')
         text = plain_text(md)
+        # 配乐署名（合规）：缺了就中断，不生成可发布文案
+        kind = kind_of_project(BATCH / d)
+        if line_for(kind) not in text:
+            text = text.rstrip() + '\n\n' + line_for(kind)
+        try:
+            check_text(text, kind, where=f'{base}.txt')
+        except AttributionMissing as e:
+            failed.append(str(e))
+            continue
         (PACK / f'{base}.txt').write_text(text, encoding='utf-8')
 
         # 留白版也放，命名加 -留白版
@@ -91,6 +105,11 @@ def main():
 
     print(f'手机发布包 → {PACK}')
     print(f'  {made} 组（每组 mp4 + txt），留白版另放')
+    if failed:
+        print(f'\n❌ 署名校验失败 {len(failed)} 条，这些文案没有生成：')
+        for f in failed[:20]:
+            print('  - ' + f)
+        sys.exit(1)
 
 
 if __name__ == '__main__':
