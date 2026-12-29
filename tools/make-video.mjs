@@ -18,7 +18,7 @@
  * 改 film.js 即可——本脚本只保证「数据 + 流水线」自动。
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, basename, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -173,8 +173,14 @@ if (outDir !== ROOT && !existsSync(join(outDir, 'engine'))) {
   catch { copySyncDir(join(ROOT, 'engine'), join(outDir, 'engine')); }
 }
 mkdirSync(join(outDir, 'assets'), { recursive: true });
+/* 占位图必须和它的哨兵文件 repo.png.meta.json 一起落盘，否则下面 2.65 会因为
+ * 「repo.png 已存在且没有哨兵」判定为「这张图是本工程自己截的」而跳过重截，
+ * 结果每条片子的证据卡/封面都是仓库自带的那张示例图（A 项目带 B 项目截图）。
+ * 哨兵存在 = 这张图是占位、必须重截；哨兵不存在 = 这张图确实是本工程截的。 */
 if (!existsSync(join(outDir, 'assets/repo.png')) && existsSync(join(ROOT, 'assets/repo.png'))) {
   copyFileSync(join(ROOT, 'assets/repo.png'), join(outDir, 'assets/repo.png'));
+  writeFileSync(join(outDir, 'assets/repo.png.meta.json'),
+    JSON.stringify({ placeholder: true, source: 'repo-root-assets', at: new Date().toISOString() }), 'utf8');
 }
 /* film.js 默认每次按最新 meta 重新生成（手改过的用 --keep-film 保留） */
 if (!existsSync(join(outDir, 'film.js')) || !has('--keep-film')) {
@@ -185,8 +191,10 @@ if (!existsSync(join(outDir, 'film.js')) || !has('--keep-film')) {
  * 放在 --keep-film 分支外面，否则保留手改 film.js 时配音会读不到 hook。 */
 writeFileSync(join(outDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
 
-/* 2.65 · 仓库页截图：真实 GitHub 页是证据卡的核心素材，缺了直接中止 */
-if (!existsSync(join(outDir, 'assets/repo.png'))) {
+/* 2.65 · 仓库页截图：真实 GitHub 页是证据卡的核心素材，缺了直接中止。
+ * 仓库根 assets/repo.png 只是示例，不能跨仓库复用；否则 A 项目可能带 B 项目截图。 */
+if (!existsSync(join(outDir, 'assets/repo.png')) || existsSync(join(outDir, 'assets/repo.png.meta.json'))) {
+  rmSync(join(outDir, 'assets/repo.png.meta.json'), { force: true });
   run(PY, [join(HERE, 'shot-github.py'), meta.url, '-o', join(outDir, 'assets/repo.png')]);
 }
 
