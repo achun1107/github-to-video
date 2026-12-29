@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""生成单条工程发布包：带钩子的封面图 + 平台粘贴用三行文案。
+"""生成单条工程发布包：设计好的钩子帧封面 + 平台粘贴用三行文案。
 
   python tools/publish-kit.py --proj D:/DSH/achun/gtv-ops3
-  python tools/publish-kit.py --proj D:/DSH/achun/gtv-high --cover-at 4.2
+  python tools/publish-kit.py --proj D:/DSH/achun/gtv-high --cover-at 0.5
 
 输出 <proj>/publish/cover.jpg 和 <proj>/publish/copy.txt。
-封面 1080×1920，从 final.mp4 抽帧后叠加一行钩子；文案刻意保持三行，便于平台逐框粘贴。
+封面 1080×1920，默认从 final.mp4 的 0.5 秒钩子卡抽帧，不再二次叠字；
+文案刻意保持三行，便于平台逐框粘贴。
 """
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -42,6 +42,15 @@ def duration(path):
 def visual_width(text):
     return sum(1 if re.match(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]", ch) else 0.56
                for ch in text)
+
+
+def human_count(value):
+    number = int(value or 0)
+    if number >= 10000:
+        return f"{number / 10000:.1f} 万"
+    if number >= 1000:
+        return f"{number / 1000:.1f} 千"
+    return str(number)
 
 
 def fit(text, limit=24):
@@ -125,7 +134,10 @@ def describe(meta, hook, sub):
     title = fit(f"#{topic_label.replace(' ', '')} {name}", 24)
 
     age = age_line(meta.get("created"))
-    if not age:
+    if "前面这个数" in sub:
+        stars = human_count(meta.get("stars"))
+        reason = f"{age}，GitHub 上 {stars} Star" if age else f"GitHub 上 {stars} Star"
+    elif not age:
         reason = sub
     elif "上线" in sub and age[3:] in sub:
         reason = sub
@@ -134,35 +146,25 @@ def describe(meta, hook, sub):
     else:
         reason = f"{sub}，{age}"
     subject = f"它是开源的 {language} 项目" if language else "它是一个开源项目"
-    body = (f"{subject}，核心是{what}。"
+    body = (f"{subject}，核心是 {what}。"
             f"{reason}，现在打开 GitHub 就能读源码、clone 上手。")
     topics = [f"#{t.replace('-', '')}" for t in (meta.get("topics") or [])[:2] if t]
     tags = " ".join(["#开源", "#GitHub", f"#{language or '开源'}"] + topics[:2])
     return "\n".join([title, body, tags])
 
 
-def make_cover(final, out, at, hook):
-    hook_file = out.parent / ".hook.txt"
-    hook_file.write_text(str(hook), encoding="utf-8")
-    # ffmpeg 滤镜在 Windows 下会把绝对路径里的盘符冒号当参数分隔符。
-    # 从工程目录使用相对路径，并让 textfile 承载中文，绕开直接转义问题。
-    relative_font = Path(os.path.relpath(FONT, out.parent)).as_posix()
-    relative_hook = Path(os.path.relpath(hook_file, out.parent)).as_posix()
-    hook_width = visual_width(str(hook))
-    font_size = min(76, max(48, int(1000 / max(1, hook_width))))
+def make_cover(final, out, at):
+    # 成片 0.5 秒是钩子卡：大标题和副标题完整，还没有证据卡截图。
+    # 先裁掉底部解说字幕，再补黑边回 1080×1920，保持发布规格不变。
     filters = (
         "scale=1080:1920:force_original_aspect_ratio=increase,"
         "crop=1080:1920,"
-        "drawbox=x=0:y=1340:w=1080:h=580:color=black@0.78:t=fill,"
-        f"drawtext=fontfile='{relative_font}':textfile='{relative_hook}':"
-        f"fontcolor=white:fontsize={font_size}:line_spacing=18:"
-        "x=(w-text_w)/2:y=1540"
+        "crop=1080:1830:0:0,scale=1080:1920"
     )
     result = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                   "-ss", f"{max(0, min(float(at), max(0, duration(final) - 0.05))):.3f}",
                   "-i", str(final), "-frames:v", "1", "-vf", filters, "-q:v", "2", str(out)],
                  cwd=out.parent)
-    hook_file.unlink(missing_ok=True)
     if result.returncode:
         raise RuntimeError(result.stderr.strip()[-600:] or "ffmpeg 生成封面失败")
 
@@ -170,7 +172,7 @@ def make_cover(final, out, at, hook):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--proj", required=True)
-    parser.add_argument("--cover-at", type=float, default=3.0)
+    parser.add_argument("--cover-at", type=float, default=0.5)
     args = parser.parse_args()
     proj = Path(args.proj).expanduser().resolve()
     final = proj / "renders/final.mp4"
@@ -185,7 +187,12 @@ def main():
     copy = describe(meta, hook, sub)
     publish = proj / "publish"
     publish.mkdir(exist_ok=True)
-    make_cover(final, publish / "cover.jpg", args.cover_at, hook)
+    make_cover(final, publish / "cover.jpg", args.cover_at)
+    screenshot = proj / "assets/repo.png"
+    content_file = proj / "content.json"
+    if (screenshot.exists() and content_file.exists()
+            and screenshot.stat().st_mtime < content_file.stat().st_mtime):
+        print("警告：assets/repo.png 可能是旧素材（mtime 早于 content.json）；封面已避开截图帧。")
     (publish / "copy.txt").write_text(copy + "\n", encoding="utf-8")
     print(f"done {publish / 'cover.jpg'}")
     print(f"done {publish / 'copy.txt'}")
