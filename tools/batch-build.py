@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """批量生成 100 条视频工程 + 文案。
 
-  python tools/batch-build.py --limit 100 [--jobs 3] [--root video-batch]
+  python tools/batch-build.py --limit 100 [--jobs 3] [--root video-batch] [--candidates FILE]
 
 单条流程：
   1. data/candidates.json[i] → content.json / content.js
@@ -48,7 +48,8 @@ def main():
     out_root = Path(a[a.index('--root') + 1]) if '--root' in a else ROOT.parent / 'video-batch'
     out_root.mkdir(exist_ok=True)
 
-    cand = json.loads((ROOT / 'data/candidates.json').read_text(encoding='utf-8'))
+    src = Path(a[a.index('--candidates') + 1]) if '--candidates' in a else ROOT / 'data/candidates.json'
+    cand = json.loads(src.read_text(encoding='utf-8'))
     picked = cand[:limit]
 
     index = []
