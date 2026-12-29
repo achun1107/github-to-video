@@ -146,7 +146,9 @@ def describe(meta, hook, sub):
     else:
         reason = f"{sub}，{age}"
     subject = f"它是开源的 {language} 项目" if language else "它是一个开源项目"
-    body = (f"{subject}，核心是 {what}。"
+    # 「核心是」后接英文要空格、接中文不要：中文之间塞空格读起来是断句错误。
+    gap = "" if what[:1] and re.match(r"[\u2e80-\u9fff]", what[0]) else " "
+    body = (f"{subject}，核心是{gap}{what}。"
             f"{reason}，现在打开 GitHub 就能读源码、clone 上手。")
     topics = [f"#{t.replace('-', '')}" for t in (meta.get("topics") or [])[:2] if t]
     tags = " ".join(["#开源", "#GitHub", f"#{language or '开源'}"] + topics[:2])
@@ -154,12 +156,26 @@ def describe(meta, hook, sub):
 
 
 def make_cover(final, out, at):
-    # 成片 0.5 秒是钩子卡：大标题和副标题完整，还没有证据卡截图。
-    # 先裁掉底部解说字幕，再补黑边回 1080×1920，保持发布规格不变。
+    """封面 = 成片里信息量最大的那一帧，原样抽出来，不叠字不裁切。
+
+    为什么是数字卡（默认 6.0s）而不是钩子卡（0.5s）：
+    钩子卡只有一句大标题 + 一颗装饰星，当封面是空的——没仓名、没数字、没截图，
+    观众刷到也不知道这是什么项目。数字卡那一帧是设计好的成品版式：
+    仓库名 + Star/Fork/上线日期 + 一句话功能 + 仓库页截图，一屏说清「这是啥、多火」，
+    本身就是最好的封面。成片里的字幕条在画面安全区内，直接保留即可（和正片一致）。
+
+    不做 crop/scale：之前试过「裁掉底部字幕再 scale 回 1080×1920」，会把整帧
+    纵向拉伸变形、右侧/底部留黑边，而且字幕条还裁不干净。原样抽帧最稳。
+
+    左下角的时间码 00:06.000 是播放器元素，出现在封面上很业余。
+    用「同一帧上另一块干净背景」盖上去，而不是画纯色块——背景有十字网格纹理，
+    纯色块会留下一个肉眼可见的色差矩形（试过 drawbox，很明显）。
+    """
+    # 时间码在左下 (x 48..270, y 1836..1896)。用 delogo：它从边框外围插值填充，
+    # 不是克隆一块贴上去，所以不会留下色差方块。试过 drawbox 纯色块（色差明显）、
+    # 从别处裁背景贴上来（十字纹理对不齐、会撞卡片），都不如 delogo 干净。
     filters = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,"
-        "crop=1080:1830:0:0,scale=1080:1920"
+        "delogo=x=44:y=1832:w=232:h=72"
     )
     result = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                   "-ss", f"{max(0, min(float(at), max(0, duration(final) - 0.05))):.3f}",
@@ -172,7 +188,8 @@ def make_cover(final, out, at):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--proj", required=True)
-    parser.add_argument("--cover-at", type=float, default=0.5)
+    parser.add_argument("--cover-at", type=float, default=6.0,
+                        help="抽帧时间点（秒）。默认 6.0 = 数字卡，信息量最大的一帧")
     args = parser.parse_args()
     proj = Path(args.proj).expanduser().resolve()
     final = proj / "renders/final.mp4"
