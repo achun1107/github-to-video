@@ -100,7 +100,7 @@ class Job:
         try:
             r = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries",
-                 "format=duration,size:stream=codec_type,width,height,r_frame_rate",
+                 "format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels",
                  "-of", "json", str(final)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.probe = json.loads(r.stdout or "{}")

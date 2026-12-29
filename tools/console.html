@@ -291,8 +291,11 @@ function fmtSpec(p){
   const a = p.streams.find(s => s.codec_type === 'audio');
   const dur = p.format && p.format.duration ? Number(p.format.duration).toFixed(1) : '?';
   const sz = p.format && p.format.size ? (p.format.size/1048576).toFixed(1) : '?';
-  return `<b>${v?v.width+'×'+v.height:'?'}</b> · <b>${v?v.r_frame_rate:'?'}fps</b> · <b>${dur}s</b> · <b>${sz}MB</b>`
-       + (a ? ` · ${a.codec_name} ${a.sample_rate? (a.sample_rate/1000)+'k':''}` : '');
+  const fps = v && v.r_frame_rate ? String(v.r_frame_rate).split('/')[0] : '?';
+  const ar  = a && a.sample_rate ? (a.sample_rate/1000)+'k' : '';
+  const ch  = a && a.channels === 2 ? 'stereo' : (a && a.channels === 1 ? 'mono' : '');
+  return `<b>${v?v.width+'×'+v.height:'?'}</b> · <b>${fps}fps</b> · <b>${dur}s</b> · <b>${sz}MB</b>`
+       + (a ? ` · ${a.codec_name || ''} ${ar} ${ch}`.trim() : '');
 }
 
 function showResult(j){
