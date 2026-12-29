@@ -103,9 +103,14 @@ run(process.execPath, [join(HERE, 'extract-content.mjs'), repoDir, '-o', join(ou
 const content = JSON.parse(readFileSync(join(outDir, 'content.json'), 'utf8'));
 const meta = await repoMeta(repoArg, content);
 meta.hook = pickHook(meta);
+/* 热度档位：决定「数字要不要当主角」。构建期算好写进 meta.json，
+ * 下游 film.js（版式）和 batch-tts3（配音文案）都按它分档，不要各算一遍。 */
+meta.tier = tierOf(meta.stars);
 /* 抽取兜底的最后一环：README / manifest 都没抽出 headline 时，
  * 用 GitHub API 的 description 补上，否则卡片上「这个项目干什么」是空的。 */
-if (!content.headline && meta.desc) content.headline = meta.desc;
+/* headline 太长（README 首段是英文长句）时，API description 更精炼，优先用它 */
+const descFirst = String(meta.desc || '').split(/[。.!！?？\n]/)[0].trim();
+if ((!content.headline || String(content.headline).length > 60) && descFirst) content.headline = descFirst;
 if (!content.tagline && meta.desc) content.tagline = meta.desc;
 content.url = meta.url;
 content.topics = meta.topics;
@@ -333,7 +338,18 @@ function buildFilm(m) {
     .replace('__TOPICS__', JSON.stringify(m.topics))
     .replace('__AGE__', ageText(m.created))
     .replace('__AGE_HOT__', ageHot(m.created))
+    .replace('__TIER__', jsq(tierOf(m.stars)))
+    .replace('__STARS_NUM__', String(Number(m.stars) || 0))
     .replace('__DAYS__', '0');
+}
+
+/* 热度档位：>=1000 数字当主角；100-999 数字缩小、功能放大；<100 不展示具体数字。
+ * 一个 2 Star 的项目把「2」放到 78px 大字，等于告诉观众「这项目没人要」。 */
+function tierOf(stars) {
+  const n = Number(stars) || 0;
+  if (n >= 1000) return 'high';
+  if (n >= 100) return 'mid';
+  return 'low';
 }
 
 function ageParts(created) {

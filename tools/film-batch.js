@@ -24,6 +24,9 @@ const CREATED = '__CREATED__';
 const TAGLINE = '__DESC__';
 const AGE_TEXT = '__AGE__';
 const AGE_HOT = '__AGE_HOT__';
+/* 热度档位（构建期算好）：high 数字当主角 / mid 数字缩小 / low 不展示具体数字 */
+const TIER = '__TIER__';
+const STARS_NUM = __STARS_NUM__;
 
 const C = {
   bg: RBG.color || '#0D0D0D',
@@ -315,32 +318,58 @@ function card1(fr, lt) {
 
 function card2(fr, lt) {
   cardBox(fr, 1);
+  const desc = (CT.headline || '').trim() || (TAGLINE || '').trim();
+  const low = TIER === 'low', mid = TIER === 'mid';
+
+  /* low 档：小项目不晒数字。功能描述当主角，下面三个定性标签。
+   * 把「2 Star / 0 Fork」放大给观众看是自曝其短，观众看到 0 Fork 直接划走。 */
+  if (low) {
+    fr.text('这个项目是干什么的', W / 2, 640, { font: 'sans', size: 44, color: C.ink, a: ss(lt, -0.06, 0.18) });
+    fr.text('新上线 · 值得关注', W / 2, 700, { font: 'sans', size: 28, color: C.mute, a: ss(lt, 0.0, 0.22) });
+    if (desc) {
+      const a0 = ss(lt, 0.04, 0.28);
+      const dl = wrapText(fr, desc, 800, 44, 3);
+      const lh = 64;
+      dl.forEach((ln, i) => fr.text(ln, W / 2, 810 + i * lh, { font: 'sans', size: 44, color: C.ink, a: a0 }));
+    }
+    const tags = [['刚上线', C.stroke], ['开源', C.green], ['可商用', C.gold]];
+    const tw = 220, tg = 40, tx0 = (W - (tw * 3 + tg * 2)) / 2;
+    tags.forEach((t, i) => {
+      const a = ss(lt, 0.2 + i * 0.08, 0.42 + i * 0.08);
+      const x = tx0 + i * (tw + tg), y = 1080;
+      fr.rect(x, y, tw, 96, { r: 48, fill: t[1], a: a * 0.12 });
+      fr.rect(x, y, tw, 96, { r: 48, stroke: t[1], strokeW: 2, a: a * 0.6 });
+      fr.text(t[0], x + tw / 2, y + 48, { font: 'sans', size: 32, color: t[1], a });
+    });
+    fr.text(LANG ? LANG + ' · 本地就能跑' : '本地就能跑', W / 2, 1260, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.36, 0.58) });
+    return;
+  }
+
   fr.text('这个项目是干什么的', W / 2, 610, { font: 'sans', size: 44, color: C.ink, a: ss(lt, -0.06, 0.18) });
   fr.text('GitHub 上的真实数字', W / 2, 666, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.0, 0.22) });
 
   /* 功能描述：extract-content 抽出来的 headline（CT.headline），没有就退 TAGLINE。
    * 中段（4-8s）观众还没划走，这时候讲功能最有效，不能只堆三个数字。 */
-  const desc = (CT.headline || '').trim() || (TAGLINE || '').trim();
+  const descSize = mid ? 40 : 34, descLh = mid ? 58 : 50, descY = mid ? 724 : 712;
   if (desc) {
     const a0 = ss(lt, 0.04, 0.26);
-    const dl = wrapText(fr, desc, 820, 34, 2);
-    const lh = 50;
-    const dy0 = 712;
-    dl.forEach((ln, i) => fr.text(ln, W / 2, dy0 + i * lh, { font: 'sans', size: 34, color: C.ink2, a: a0 }));
+    const dl = wrapText(fr, desc, 820, descSize, 2);
+    dl.forEach((ln, i) => fr.text(ln, W / 2, descY + i * descLh, { font: 'sans', size: descSize, color: C.ink2, a: a0 }));
   }
 
   const cells = [[STARS, 'Star', C.stroke], [FORKS, 'Fork', C.blue], [CREATED.slice(5), 'Created', C.gold]];
   const cw = 260, gap = 40;
   const x0 = (W - (cw * 3 + gap * 2)) / 2;
   const hasDesc = !!desc;
-  const cellY = hasDesc ? 850 : 762;
+  const cellY = hasDesc ? (mid ? 880 : 850) : 762;
+  const ch = mid ? 200 : 250, numSize = mid ? 50 : 68, numDy = mid ? 84 : 106, labDy = mid ? 150 : 186;
   cells.forEach((c, i) => {
     const a = ss(lt, 0.02 + i * 0.05, 0.24 + i * 0.05);
     const x = x0 + i * (cw + gap), y = cellY;
-    fr.rect(x, y, cw, 250, { r: 26, fill: c[2], a: a * 0.10 });
-    fr.rect(x, y, cw, 250, { r: 26, stroke: c[2], strokeW: 2, a: a * 0.55 });
-    fr.text(c[0], x + cw / 2, y + 106, { font: 'sans', size: 68, color: c[2], a, align: 'c' });
-    fr.text(c[1], x + cw / 2, y + 186, { font: 'sans', size: 26, color: C.mute, a, align: 'c' });
+    fr.rect(x, y, cw, ch, { r: 26, fill: c[2], a: a * 0.10 });
+    fr.rect(x, y, cw, ch, { r: 26, stroke: c[2], strokeW: 2, a: a * 0.55 });
+    fr.text(c[0], x + cw / 2, y + numDy, { font: 'sans', size: numSize, color: c[2], a, align: 'c' });
+    fr.text(c[1], x + cw / 2, y + labDy, { font: 'sans', size: 26, color: C.mute, a, align: 'c' });
   });
 
   const tags = [LANG || 'Multi', 'Open Source', CREATED.slice(0, 7)].filter(Boolean);
@@ -348,7 +377,7 @@ function card2(fr, lt) {
   const widths = tags.map(t => fr.measure(t, { font: 'mono', size: tSize }) + tPad);
   const totalW = widths.reduce((a, b) => a + b, 0) + tGap * (tags.length - 1);
   let tx = (W - totalW) / 2;
-  const tagY = hasDesc ? 1160 : 1090;
+  const tagY = hasDesc ? (mid ? 1140 : 1160) : 1090;
   tags.forEach((t, i) => {
     const a = ss(lt, 0.16 + i * 0.05, 0.38 + i * 0.05);
     const tw = widths[i];
@@ -356,7 +385,7 @@ function card2(fr, lt) {
     fr.text(t, tx + tw / 2, tagY + 28, { font: 'mono', size: tSize, color: C.ink2, a });
     tx += tw + tGap;
   });
-  fr.text('开源 · 可读 · 能跑', W / 2, hasDesc ? 1290 : 1250, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.3, 0.52) });
+  fr.text('开源 · 可读 · 能跑', W / 2, hasDesc ? (mid ? 1260 : 1290) : 1250, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.3, 0.52) });
 }
 
 /* 按宽度折行：中文 1 字宽，拉丁 0.56；最多 maxLines 行 */
@@ -475,16 +504,42 @@ function card7(fr, lt) {
 /* 结论卡：长镜 */
 function card8(fr, lt) {
   cardBox(fr, 1);
-  fr.text('值得点进去看看', W / 2, 640, { font: 'sans', size: 56, color: C.ink, a: ss(lt, -0.06, 0.2) });
+  const low = TIER === 'low';
+  /* 行动指令按档位分：原「值得点进去看看」对任何项目都成立，等于没说 */
+  const cta = TIER === 'high' ? 'Star 数还在涨，趁早收藏' : TIER === 'mid' ? '小众但能用，收藏备用' : '刚上线，关注一波';
+  const ctaSize = cta.length > 10 ? 48 : 56;
+  fr.text(cta, W / 2, 640, { font: 'sans', size: ctaSize, color: C.ink, a: ss(lt, -0.06, 0.2) });
   fr.line(300, 750, 780, 750, { w: 2, color: C.line, a: ss(lt, 0.06, 0.3) });
 
-  const lines = [[STARS + ' ★', C.stroke], [LANG || 'Multi', C.green], [AGE_TEXT, C.gold]];
+  /* low 档：不把「2 ★」当主角。换成功能描述 + 语言 + 上线时长 */
+  const lines = low
+    ? [[LANG || 'Multi', C.green], [AGE_TEXT, C.gold]]
+    : [[STARS + ' ★', C.stroke], [LANG || 'Multi', C.green], [AGE_TEXT, C.gold]];
+  /* low 档：功能描述先占位（最多 2 行），语言/时长两行排在其后，避免重叠 */
+  let y0 = 830, step = 96, size = 78;
+  if (low) {
+    const desc = (CT.headline || '').trim() || (TAGLINE || '').trim();
+    let descLines = 0;
+    if (desc) {
+      const a0 = ss(lt, 0.1, 0.32);
+      const dl = wrapText(fr, desc, 800, 38, 2);
+      descLines = dl.length;
+      dl.forEach((ln, i) => fr.text(ln, W / 2, 820 + i * 54, { font: 'sans', size: 38, color: C.ink2, a: a0 }));
+    }
+    y0 = 820 + descLines * 54 + 70;
+    step = 110; size = 64;
+  }
   lines.forEach((l, i) => {
     const a = ss(lt, 0.1 + i * 0.1, 0.36 + i * 0.1);
-    fr.text(l[0], W / 2, 830 + i * 96, { font: 'sans', size: 78, color: l[1], a });
+    fr.text(l[0], W / 2, y0 + i * step, { font: 'sans', size, color: l[1], a });
   });
-  fr.text(CT.repo || (OWNER + '/' + REPO_NAME), W / 2, 1090, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
-  fr.text('MIT · 开源 · 可商用', W / 2, 1150, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
+  /* 仓库名/MIT 行跟着上面内容走：low 档描述两行时 y0≈998，固定 1090 会撞 */
+  const repoY = low ? y0 + lines.length * step + 60 : 1090;
+  /* 仓库名用 GitHub API 的 owner/name：README 里抽的 CT.repo 可能是别名
+   * （vscode 的 README 写的是 code-oss-dev），照着搜不到 */
+  const repoLine = OWNER && REPO_NAME && OWNER !== '__OWNER__' ? OWNER + '/' + REPO_NAME : (CT.repo || REPO_NAME);
+  fr.text(repoLine, W / 2, repoY, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
+  fr.text('MIT · 开源 · 可商用', W / 2, repoY + 60, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
 }
 
 const CUES = [

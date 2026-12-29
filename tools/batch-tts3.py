@@ -6,7 +6,7 @@
 v2 的文案约 180 字 → 21–24 秒，超了。v3 砍到 4 句、约 130 字，
 并用实测时长做一次自动微调（超长则提速，偏短则降速），保证每条都贴着 18 秒。
 """
-import json
+import json, re
 import subprocess
 import sys
 import time
@@ -27,32 +27,67 @@ def human(n):
     return str(n)
 
 
+def spoken(h):
+    """把 human() 的「5.0k / 5.0w」转成适合念的「五千 / 五万」；整数倍不带小数点"""
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)([kw])', h or '')
+    if not m:
+        return h
+    n = float(m.group(1))
+    unit = 1000 if m.group(2) == 'k' else 10000
+    total = n * unit
+    if abs(total - round(total)) < 1e-6:
+        total = int(round(total))
+        return f'{total // 10000} 万' if total >= 10000 and total % 10000 == 0 else str(total)
+    return f'{n} 万' if unit == 10000 else f'{n} 千'
+
+
+def tier_of(stars):
+    """热度档位，与 make-video.mjs 的 tierOf() 同口径"""
+    if stars >= 1000:
+        return 'high'
+    if stars >= 100:
+        return 'mid'
+    return 'low'
+
+
 def d_from_proj(proj):
     """单工程模式：读 make-video.mjs 落的 meta.json（缺则回落 content.json）"""
     mp = proj / 'meta.json'
     if mp.exists():
         m = json.loads(mp.read_text(encoding='utf-8'))
+        stars = int(m.get('stars', 0) or 0)
         return {
-            'starHuman': human(m.get('stars', 0)), 'forkHuman': human(m.get('forks', 0)),
+            'starHuman': human(stars), 'forkHuman': human(m.get('forks', 0)),
             'created': m.get('created', ''), 'lang': m.get('lang', ''),
             'name': m.get('name', proj.name), 'topics': m.get('topics', []),
+            'stars': stars, 'tier': m.get('tier') or tier_of(stars),
         }, m.get('hook', ['开源界最狠的那一个来了', '上线一个月就冲到前面这个数'])
     d = json.loads((proj / 'content.json').read_text(encoding='utf-8'))
     return ({'starHuman': '-', 'forkHuman': '-', 'created': '', 'lang': '',
-             'name': d.get('name', proj.name), 'topics': []}), ['开源界最狠的那一个来了', '']
+             'name': d.get('name', proj.name), 'topics': [], 'stars': 0, 'tier': 'low'},
+            ['开源界最狠的那一个来了', ''])
 
 
 def script_for(d, hook, sub):
-    star = d['starHuman'].replace('w', ' 万').replace('k', ' 千')
+    star = spoken(d['starHuman'])
     name = d['name'].replace('-', ' ')
     month = str(int(d['created'][5:7]))
     day = str(int(d['created'][8:10]))
     lang = d['lang'] or '多种语言'
-    forks = d['forkHuman'].replace('w', ' 万').replace('k', ' 千')
+    forks = spoken(d['forkHuman'])
 
+    tier = d.get('tier') or tier_of(d.get('stars', 0) or 0)
+    # 低星项目不念「2 个 Star、0 个 Fork」：念出来等于告诉观众没人要。
+    # 改念上线时间 + 一句定性，把听众注意力留在功能上。
+    if tier == 'low':
+        facts = f'{name}，{month} 月 {day} 号刚上线，是个新项目。'
+    elif tier == 'mid':
+        facts = f'{name}，GitHub 上 {star} 个 Star，{month} 月 {day} 号上线，小众但有人在用。'
+    else:
+        facts = f'{name}，GitHub 上 {star} 个 Star，{forks} 个 Fork，{month} 月 {day} 号上线。'
     parts = [
         f'{hook}。{sub}。',
-        f'{name}，GitHub 上 {star} 个 Star，{forks} 个 Fork，{month} 月 {day} 号才上线。',
+        facts,
         f'它是 {lang} 写的，不是概念，是 clone 下来就能跑的仓库。',
         f'现在完全开源、本地就能部署，代码随便改。仓库名 {name}，GitHub 搜得到。',
     ]
