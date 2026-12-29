@@ -12,6 +12,7 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -85,6 +86,11 @@ class Job:
             self._say(line)
         p.wait()
         if p.returncode != 0:
+            # make-video 退出码 3 = 拉仓库失败（网络/代理/私有仓库），日志里已有人话归因。
+            # 这里只保留归因行，别把整屏 node 栈顶到页面上，用户看不懂也不需要。
+            if p.returncode == 3:
+                why = [l.strip() for l in self.log if l.startswith("  原因：")]
+                raise RuntimeError((why[0][3:].strip() if why else "拉取仓库失败，详见日志"))
             raise RuntimeError(f"make-video 退出码 {p.returncode}")
 
         final = out / "renders/final.mp4"
@@ -172,6 +178,94 @@ def find_projects():
             "frames": frames,
         })
     return items
+
+
+def _sys_proxy():
+    """读 Windows 系统代理（和 make-video.mjs 的 gitProxyArgs 同口径）。"""
+    for k in ("GIT_PROXY", "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"):
+        if os.environ.get(k):
+            return os.environ[k]
+    if os.name != "nt":
+        return ""
+    try:
+        r = subprocess.run(
+            ["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+             "/v", "ProxyServer"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        m = re.search(r"ProxyServer\s+REG_SZ\s+(\S+)", r.stdout or "")
+        if not m:
+            return ""
+        v = m.group(1)
+        hp = [s for s in v.split(";") if s.startswith("https=")]
+        if hp:
+            v = hp[0][6:]
+        return v if re.match(r"^\w+://", v) else "http://" + v
+    except Exception:
+        return ""
+
+
+def net_check():
+    """网络自检：分段定位「拉不下来」卡在哪一段。
+    返回每步 {ok, ms, note}，前端直接逐条展示，用户自己就能判断是代理、DNS 还是 GitHub 的问题。"""
+    proxy = _sys_proxy()
+    steps = []
+
+    def timed(name, fn):
+        t0 = time.time()
+        try:
+            ok, note = fn()
+        except Exception as e:
+            ok, note = False, f"{type(e).__name__}: {e}"
+        steps.append({"name": name, "ok": bool(ok), "ms": int((time.time() - t0) * 1000), "note": note})
+        return ok
+
+    timed("系统代理", lambda: ((True, proxy) if proxy else (True, "未配置，走直连")))
+
+    def _dns():
+        import socket
+        ip = socket.gethostbyname("github.com")
+        return True, f"github.com → {ip}"
+    timed("DNS 解析", _dns)
+
+    def _tcp():
+        import socket
+        s = socket.create_connection(("github.com", 443), timeout=8)
+        s.close()
+        return True, "github.com:443 可连"
+    timed("TCP 直连 github.com:443", _tcp)
+
+    def _git_ls():
+        args = ["git"]
+        if proxy:
+            args += ["-c", f"http.proxy={proxy}", "-c", f"https.proxy={proxy}"]
+        args += ["-c", "credential.helper=", "ls-remote", "--heads",
+                 "https://github.com/achun1107/github-to-video"]
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=40,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        if r.returncode == 0 and "refs/heads" in (r.stdout or ""):
+            return True, "git 可拉取（经代理）" if proxy else "git 可拉取（直连）"
+        err = (r.stderr or r.stdout or "").strip().splitlines()
+        return False, err[-1] if err else f"exit {r.returncode}"
+    timed("git ls-remote", _git_ls)
+
+    def _api():
+        args = ["curl.exe", "-sS", "--ssl-no-revoke", "--max-time", "20",
+                "-H", "User-Agent: github-to-video",
+                "https://api.github.com/repos/achun1107/github-to-video"]
+        if proxy:
+            args[1:1] = ["-x", proxy]
+        else:
+            args[1:1] = ["--noproxy", "*"]
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=30)
+        if r.returncode == 0 and '"stargazers_count"' in (r.stdout or ""):
+            return True, "GitHub API 可达"
+        return False, (r.stderr or "").strip().splitlines()[-1] if (r.stderr or "").strip() else f"exit {r.returncode}"
+    timed("GitHub API", _api)
+
+    return {"proxy": proxy, "steps": steps,
+            "ok": all(s["ok"] for s in steps if s["name"] != "TCP 直连 github.com:443")}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -297,6 +391,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/projects":
             return self._json({"projects": find_projects(), "root": str(ROOT)})
 
+        if p == "/api/netcheck":
+            return self._json(net_check())
+
         if p == "/api/jobs":
             full = q.get("full", ["0"])[0] == "1"
             with LOCK:
@@ -321,6 +418,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/api/netcheck":
+            n = int(self.headers.get("Content-Length", 0))
+            self.rfile.read(n)
+            return self._json(net_check())
+
         if u.path != "/api/run":
             self.send_response(404)
             self.end_headers()

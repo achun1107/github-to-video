@@ -64,6 +64,14 @@
   button.go:active:not(:disabled){transform:scale(.99)}
   button.go:disabled{background:var(--panel2); color:var(--mute); cursor:not-allowed}
 
+  button.go2{
+    width:100%; margin-top:8px; padding:9px; border:1px solid var(--line); border-radius:10px;
+    cursor:pointer; background:transparent; color:var(--mute); font-size:12px;
+    transition:color .15s, border-color .15s;
+  }
+  button.go2:hover:not(:disabled){color:var(--ink2); border-color:var(--ink3)}
+  button.go2:disabled{cursor:not-allowed; opacity:.6}
+
   .hint{
     margin-top:12px; font-size:12px; color:var(--mute); line-height:1.7;
   }
@@ -198,6 +206,7 @@
     </div>
 
     <button class="go" id="go">出 片</button>
+    <button class="go2" id="netbtn" title="拉不下来仓库时，先点这里看是哪一段断了">网络自检</button>
 
     <div class="hint">
       一条约 <b style="color:var(--ink2)">60–90 秒</b>。产出
@@ -237,6 +246,28 @@ let curJob = null, pollTimer = null, lastLen = 0;
 
 /* ---------- 日志渲染 ---------- */
 function esc(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+/* ---------- 网络自检：分段定位拉不下来的原因 ---------- */
+async function netcheck(){
+  const btn = $('#netbtn');
+  btn.disabled = true; btn.textContent = '自检中…';
+  logEl.innerHTML = '<span class="dim">正在自检网络…</span>';
+  try {
+    const r = await fetch('/api/netcheck', {method:'POST'});
+    const j = await r.json();
+    const icon = s => s.ok ? '<span style="color:#4ade80">✓</span>' : '<span style="color:#f87171">✗</span>';
+    logEl.innerHTML =
+      `<div style="color:#a1a1aa;margin-bottom:8px">代理：<b style="color:var(--ink2)">${esc(j.proxy||'无（直连）')}</b> · 总体 ${j.ok?'<span style="color:#4ade80">通</span>':'<span style="color:#f87171">有问题</span>'}</div>` +
+      j.steps.map(s => `<div style="margin:4px 0">${icon(s)} <b>${esc(s.name)}</b>
+         <span class="dim">${s.ms}ms</span><br><span style="color:#a1a1aa;font-size:12px;padding-left:22px">${esc(s.note||'')}</span></div>`).join('') +
+      (j.ok ? '' : '<div style="color:#fca5a5;margin-top:10px;font-size:12px">「TCP 直连」一项失败但有代理时属正常（走代理即可）；其它项失败请按对应提示处理后再出片。</div>');
+  } catch(e){
+    logEl.innerHTML = `<span style="color:#f87171">自检请求失败：${esc(String(e))}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '网络自检';
+  }
+}
+$('#netbtn').addEventListener('click', netcheck);
 
 function renderLog(job, reset){
   if (reset){ logEl.innerHTML = ''; lastLen = 0; }

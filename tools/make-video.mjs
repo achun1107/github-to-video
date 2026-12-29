@@ -90,7 +90,47 @@ if (/^https?:\/\//.test(repoArg) || repoArg.startsWith('git@')) {
     try { run('git', [...GIT_PROXY, '-C', repoDir, 'fetch', '--depth', '1', 'origin'], { cwd: outDir }); }
     catch { console.warn('fetch 失败，用本地已有副本继续'); }
   } else {
-    run('git', [...GIT_PROXY, '-c', 'credential.helper=', 'clone', '--depth', '1', repoArg, repoDir], { cwd: outDir });
+    /* clone 失败不能甩一屏 node 栈：操作台会把这段栈原样显示给用户，看不出是网络问题。
+     * 这里按退出场景归因，只打一行人话 + 两条可执行建议。
+     * 环境变量 GIT_TERMINAL_PROMPT=0：禁止 git 弹交互式账号密码框（无头环境会直接卡死）。 */
+    try {
+      console.log(`\n$ git clone --depth 1 ${repoArg}`);
+      execFileSync('git',
+        [...GIT_PROXY, '-c', 'credential.helper=', 'clone', '--depth', '1', repoArg, repoDir],
+        { cwd: outDir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+          stdio: ['ignore', 'inherit', 'pipe'] });
+    } catch (e) {
+      const errText = String((e && e.stderr) || '').trim();
+      if (errText) console.error(errText);
+      /* execFileSync 的 e.message 只有命令行，真正的 git 报错在 e.stderr。两段拼起来归因。 */
+      const msg = String((e && e.stderr) || '') + '\n' + String((e && e.message) || e);
+      const proxy = GIT_PROXY.length ? GIT_PROXY[1].replace(/^https?\.proxy=/, '') : '';
+      let why;
+      if (/407|Proxy Authentication|proxy.*auth/i.test(msg)) {
+        why = `代理 ${proxy} 需要认证（HTTP 407）。请在代理软件里关闭「需要认证」，或换一个节点。`;
+      } else if (/Could not resolve host|getaddrinfo|ENOTFOUND|EAI_AGAIN/i.test(msg)) {
+        why = `域名解析失败：${proxy ? `代理 ${proxy} 不可用` : '当前没有配代理'}。检查代理软件是否开着，或设 GIT_PROXY 指向可用代理。`;
+      } else if (/Connection refused|ECONNREFUSED|Failed to connect/i.test(msg)) {
+        why = `连不上 ${proxy || 'github.com'}：${proxy ? '代理端口没在监听' : '直连被拒'}。换节点或开系统代理后重试。`;
+      } else if (/Connection was reset|ECONNRESET|unexpected disconnect|RPC failed/i.test(msg)) {
+        why = `连接被重置：典型的 github.com 直连被干扰。开系统代理，或设 GIT_PROXY=http://127.0.0.1:7897 再试。`;
+      } else if (/timed out|ETIMEDOUT|Timeout/i.test(msg)) {
+        why = `连接超时：网络不通或代理太慢。先点操作台的「网络自检」定位是哪一段断的。`;
+      } else if (/Repository not found|not found/i.test(msg)) {
+        why = `仓库不存在或是私有仓库：请确认地址，私有仓库需要先在本机 git 登录。`;
+      } else if (/Authentication failed|could not read Username|Permission denied/i.test(msg)) {
+        why = `认证失败：私有仓库需要登录。公网仓库请检查代理是否劫持了 github.com。`;
+      } else {
+        why = `clone 失败（exit ${e.status ?? '?'}）。先点操作台「网络自检」，或手动执行一次：\n`
+          + `  git -c http.proxy=${proxy || 'http://127.0.0.1:7897'} clone --depth 1 ${repoArg}`;
+      }
+      console.error('\n[出片失败] 拉取仓库失败');
+      console.error(`  原因：${why}`);
+      const fatalLine = msg.split('\n').find(l => /fatal:|error:|remote:/.test(l)) || msg.split('\n')[0];
+      console.error(`  原始错误：${fatalLine.trim()}`);
+      console.error('  提示：也可以把仓库下载成 zip 解压后，用 --repo <本地目录> 出片。');
+      process.exit(3);
+    }
   }
 } else {
   repoDir = resolve(repoArg);
