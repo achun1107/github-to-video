@@ -140,6 +140,7 @@ python tools/make-player.py     # 生成本地播放器
 ```
 skills/github-to-video/SKILL.md   给 AI agent 用的完整说明
 tools/                            流水线脚本（筛选 / 截图 / 配音 / 渲染 / 混音 / 文案）
+tools/legacy/                     已归档的旧脚本（不再被主流水线引用，用前先看 legacy/README.md）
 engine/                           vk 渲染引擎（每帧是 t 的纯函数）
 examples/samples/                 3 支样例成片
 docs/pitfalls.md                  踩坑记录

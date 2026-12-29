@@ -1,5 +1,6 @@
 ---
 name: github-to-video
+version: 1.1.0
 description: 把一个 GitHub 仓库转成一支 18 秒 1080×1920 竖屏知识短片，并产出可直接粘贴的标题、正文、话题与封面文案。输入仓库 URL 或 owner/repo，输出成片 mp4 与发布包。
 license: MIT
 ---

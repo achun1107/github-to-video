@@ -8,7 +8,7 @@ description: |
   关键词：github to video / 开源项目短视频 / repo 转视频 / 批量做开源视频 / 抖音知识类视频 / 短视频自动生成
 metadata:
   author: achun
-  version: "1.0.0"
+  version: "1.1.0"
   license: MIT
 ---
 
@@ -108,7 +108,7 @@ python tools/harvest.py --min-stars 1000 --since 2026-10-01
 
 ```bash
 python tools/batch-tts3.py --limit 100 --workers 5   # 推荐（自动校准时长）
-python tools/batch-tts.py  --limit 100                # 旧版（文案偏短，会留静音）
+python tools/legacy/batch-tts.py  --limit 100        # 旧版（文案偏短，会留静音），已归档到 legacy/
 ```
 
 - 音色 `zh-CN-YunxiNeural`，起始 `--rate=+30% --pitch=+5Hz`
@@ -153,8 +153,8 @@ python tools/check-voice.py     # 把 18 秒切 9 段，任一段 < -30dB 即判
 **解法**：以 `vo1.srt`（配音字幕）为**唯一事实源**，反推文案。
 
 ```bash
-python tools/copy-from-voice.py --limit 100   # 生成「解说即文案」的发布包
-python tools/check-copy-sync.py               # 校验标题/副标题/正文与 srt 完全一致
+python tools/legacy/copy-from-voice.py --limit 100   # 生成「解说即文案」的发布包
+python tools/legacy/check-copy-sync.py               # 校验标题/副标题/正文与 srt 完全一致
 ```
 
 规则：
@@ -171,17 +171,17 @@ python tools/check-copy-sync.py               # 校验标题/副标题/正文与
 
 | 版本 | 文件 | 用途 |
 |---|---|---|
-| 带配乐 | `renders/final.mp4` | `tools/make-edm.py` **合成的 128BPM 鼓点**，工具自产、无第三方音乐素材，可直接发 |
+| 带配乐 | `renders/final.mp4` | `tools/legacy/make-edm.py` **合成的 128BPM 鼓点**，工具自产、无第三方音乐素材，可直接发 |
 | 留白 | `renders/final-blank.mp4` | 只有人声，音乐轨 −180dB，发布时挂平台曲库 |
 
 ```bash
-python tools/make-edm.py audio/bgm/edm-cut.wav --bpm 128 --dur 18 --at 1.15
+python tools/legacy/make-edm.py audio/bgm/edm-cut.wav --bpm 128 --dur 18 --at 1.15
 python tools/make-blanktrack.py --workers 8
 ```
 
 > **别把"无版权"说成"整仓无版权"**：`audio/bgm/real/` 里那 5 首真实曲目是
 > **Kevin MacLeod (incompetech.com)，CC BY 4.0，必须署名**（见该目录 `ATTRIBUTION.txt`）。
-> 它们只用于 `mix-real-demo.py` / `phone-speaker-test.py` / `compare-real-vs-synth.py`
+> 它们只用于 `tools/mix-real-demo.py` / `tools/phone-speaker-test.py` / `tools/compare-real-vs-synth.py`
 > 这类对比测试，**不进交付成片**。一旦你要用真实曲目出片，署名行必须跟着文案走。
 > 代码是 MIT，音频不是 MIT —— 仓库根 `NOTICE.md` 已分开声明。
 
@@ -217,7 +217,7 @@ python tools/mix-batch.py <工程目录>
 > **坑**：`loudnorm` 会**重新平衡各层**，把刚调好的人声/音乐比例拉回去。
 > 改成固定增益 + `alimiter` 峰值限制后才稳定。
 
-实测目标：人声比纯音乐段高 **4–6 dB**。可用 `tools/levels2.py` 分频测量核对。
+实测目标：人声比纯音乐段高 **4–6 dB**。可用 `tools/legacy/levels2.py` 分频测量核对。
 
 ---
 
@@ -234,8 +234,8 @@ python tools/mix-batch.py <工程目录>
 ### 交付目录结构
 
 ```bash
-python tools/build-delivery.py     # 视频 + 文案 + 播放器收进 00-交付-xxx/
-python tools/build-mobile-pack.py  # 手机发布包：mp4 + txt 成对，直接微信发手机
+python tools/legacy/build-delivery.py     # 视频 + 文案 + 播放器收进 00-交付-xxx/
+python tools/legacy/build-mobile-pack.py  # 手机发布包：mp4 + txt 成对，直接微信发手机
 ```
 
 ```
@@ -253,7 +253,7 @@ python tools/build-mobile-pack.py  # 手机发布包：mp4 + txt 成对，直接
 ### 手机发布包
 
 ```bash
-python tools/build-mobile-pack.py
+python tools/legacy/build-mobile-pack.py
 ```
 
 - 每条 `<编号>-<作者>-<仓库>.txt`：**正文即解说原文**，按句断行，整块粘贴到抖音描述框
@@ -263,8 +263,8 @@ python tools/build-mobile-pack.py
 ### 发布前必查
 
 ```bash
-python tools/check-subs-sync.py      # 画面字幕 = 解说（源数据比对）
-python tools/check-sub-presence.py   # 逐条抽帧，确认字幕没丢
+python tools/legacy/check-subs-sync.py      # 画面字幕 = 解说（源数据比对）
+python tools/legacy/check-sub-presence.py   # 逐条抽帧，确认字幕没丢
 python tools/check-voice.py          # 0–18s 无静音断档
 python tools/check-license.py        # 许可闸门：无许可仓库不放行
 python tools/bgm_attribution.py --check out/发布包   # 配乐署名齐不齐
@@ -283,7 +283,7 @@ python tools/bgm_attribution.py --check out/发布包   # 配乐署名齐不齐
 | 破解 | crack / unlock / keygen | 换 |
 | 去广告 | adblock / ad-cleaner | 换或改说法 |
 
-`python tools/rebuild-slot.py --slot 7 --repo owner/safe-repo` 可以把某一条换成候选池里的安全项目，重新出片。
+`python tools/legacy/rebuild-slot.py --slot 7 --repo owner/safe-repo` 可以把某一条换成候选池里的安全项目，重新出片。
 
 ---
 
@@ -360,7 +360,7 @@ python tools/check-license.py --strict # copyleft 也算不放行
 | 素材 | 许可 | 交付时要注意 |
 |---|---|---|
 | `audio/bgm/real/*.mp3` | Kevin MacLeod，CC BY 4.0 | 用就得署名；不进交付成片 |
-| `tools/make-edm.py` 合成鼓点 | 工具自产 | 可自由使用 |
+| `tools/legacy/make-edm.py` 合成鼓点 | 工具自产 | 可自由使用 |
 | `engine/` 下 Noto / Lora / JetBrainsMono 等字体 | OFL | 分发时保留 `OFL-*.txt` |
 | `examples/samples/*.mp4` | 自制演示 | 对外展示时注明是演示 |
 

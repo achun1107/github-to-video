@@ -2,7 +2,7 @@
 """配乐来源识别 + 署名强制注入（合规闸门）。
 
 背景：本工具链有两条配乐路径
-  1) tools/make-edm.py    → 合成鼓点（自产，无第三方音乐素材）
+  1) tools/legacy/make-edm.py → 合成鼓点（自产，无第三方音乐素材）
   2) audio/bgm/real/*.mp3 → Kevin MacLeod / incompetech，CC BY 4.0，**发布必须带署名**
 混用而不署名 = 违反 CC BY 4.0，属于侵权 + 虚假宣传，风险落在发布者头上。
 
