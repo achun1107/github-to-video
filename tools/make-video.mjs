@@ -46,6 +46,39 @@ const run = (cmd, args, opts = {}) => {
   execFileSync(cmd, args, { stdio: 'inherit', cwd: opts.cwd || outDir, ...opts });
 };
 
+/* 系统代理 → git 参数。
+ * 国内环境 github.com 直连常被重置，但系统代理（Clash 等）是通的。
+ * git 默认不读 Windows 系统代理，只认 http.proxy 配置或环境变量，
+ * 所以这里探出来显式传给 git，否则 clone 必挂。
+ * 优先级：GIT_PROXY 环境变量 > HTTPS_PROXY/HTTP_PROXY > Windows 注册表代理。 */
+function gitProxyArgs() {
+  const fromEnv = process.env.GIT_PROXY || process.env.https_proxy || process.env.HTTPS_PROXY
+    || process.env.http_proxy || process.env.HTTP_PROXY;
+  let proxy = fromEnv || '';
+  if (!proxy && process.platform === 'win32') {
+    try {
+      const out = execFileSync('reg', [
+        'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+        '/v', 'ProxyServer',
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      const m = out.match(/ProxyServer\s+REG_SZ\s+(\S+)/);
+      if (m) {
+        let v = m[1];
+        // 注册表可能是 "http=host:port;https=host:port" 或单个 "host:port"
+        const hp = v.split(';').find(s => s.startsWith('https='));
+        if (hp) v = hp.slice(6);
+        if (v && !/^\w+:\/\//.test(v)) v = 'http://' + v;
+        proxy = v;
+      }
+    } catch { /* 没有系统代理，正常直连 */ }
+  }
+  if (!proxy) return [];
+  console.log(`  系统代理 → ${proxy}`);
+  return ['-c', `http.proxy=${proxy}`, '-c', `https.proxy=${proxy}`];
+}
+
+const GIT_PROXY = gitProxyArgs();
+
 /* 1 · 仓库就位 */
 let repoDir;
 if (/^https?:\/\//.test(repoArg) || repoArg.startsWith('git@')) {
@@ -53,10 +86,10 @@ if (/^https?:\/\//.test(repoArg) || repoArg.startsWith('git@')) {
   repoDir = join(outDir, '_repos', name);
   mkdirSync(dirname(repoDir), { recursive: true });
   if (existsSync(join(repoDir, '.git'))) {
-    try { run('git', ['-C', repoDir, 'fetch', '--depth', '1', 'origin'], { cwd: outDir }); }
+    try { run('git', [...GIT_PROXY, '-C', repoDir, 'fetch', '--depth', '1', 'origin'], { cwd: outDir }); }
     catch { console.warn('fetch 失败，用本地已有副本继续'); }
   } else {
-    run('git', ['-c', 'credential.helper=', 'clone', '--depth', '1', repoArg, repoDir], { cwd: outDir });
+    run('git', [...GIT_PROXY, '-c', 'credential.helper=', 'clone', '--depth', '1', repoArg, repoDir], { cwd: outDir });
   }
 } else {
   repoDir = resolve(repoArg);
@@ -108,22 +141,30 @@ if (!existsSync(join(outDir, 'assets/repo.png'))) {
 if (noRender) { console.log('\n--no-render：内容/recipe/film 已更新，渲染跳过。'); process.exit(0); }
 
 async function ghApi(full) {
-  /* fetch 走系统代理；代理挂了（很常见）就退 curl 直连 */
+  /* 先试 fetch（Node 的 fetch 不读系统代理），失败再用 curl 走代理，
+   * 最后才试 curl 直连 —— 顺序不能反：有代理时直连大概率被重置。 */
   try {
     const r = await fetch(`https://api.github.com/repos/${full}`, { headers: { 'User-Agent': 'github-to-video' } });
     if (r.ok) return await r.json();
     console.warn(`GitHub API ${r.status}，数字卡用占位值继续`);
     return null;
   } catch { /* 落到 curl */ }
-  try {
-    const out = execFileSync('curl.exe', ['-sS', '--noproxy', '*', '--ssl-no-revoke', '--max-time', '30',
-      '-H', 'User-Agent: github-to-video', `https://api.github.com/repos/${full}`],
-      { encoding: 'utf8', timeout: 40000, windowsHide: true });
-    return JSON.parse(out);
-  } catch (e) {
-    console.warn('GitHub API 请求失败（fetch + curl 都不通），数字卡用占位值继续：', String(e.message).split('\n')[0]);
-    return null;
+
+  const proxy = GIT_PROXY.length ? GIT_PROXY[1].replace(/^https?\.proxy=/, '') : '';
+  const attempts = [];
+  if (proxy) attempts.push(['-sS', '--ssl-no-revoke', '--max-time', '30', '-x', proxy,
+    '-H', 'User-Agent: github-to-video', `https://api.github.com/repos/${full}`]);
+  attempts.push(['-sS', '--noproxy', '*', '--ssl-no-revoke', '--max-time', '30',
+    '-H', 'User-Agent: github-to-video', `https://api.github.com/repos/${full}`]);
+
+  for (const args of attempts) {
+    try {
+      return JSON.parse(execFileSync('curl.exe', args,
+        { encoding: 'utf8', timeout: 40000, windowsHide: true }));
+    } catch { /* 试下一种 */ }
   }
+  console.warn('GitHub API 请求失败（fetch + curl 都不通），数字卡用占位值继续');
+  return null;
 }
 
 async function repoMeta(repoArg, content) {
