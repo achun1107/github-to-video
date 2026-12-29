@@ -36,7 +36,24 @@ def parse_srt(p):
     return out
 
 
+def write_subs(proj):
+    """把 <proj>/audio/vo1.srt 转成 <proj>/vo-subs.js。返回条数。"""
+    subs = parse_srt(proj / 'audio/vo1.srt')
+    body = 'window.VO_SUBS = ' + json.dumps(subs, ensure_ascii=False, indent=2) + ';\n'
+    (proj / 'vo-subs.js').write_text(body, encoding='utf-8')
+    return len(subs)
+
+
 def main():
+    # 单工程模式：给 make-video.mjs 的单条路径用
+    if '--proj' in sys.argv:
+        proj = Path(sys.argv[sys.argv.index('--proj') + 1]).resolve()
+        n = write_subs(proj)
+        print(f'vo-subs.js：{n} 条字幕')
+        if n == 0:
+            print('  ⚠️ 没解析到字幕，检查 audio/vo1.srt')
+        return
+
     limit = int(sys.argv[sys.argv.index('--limit') + 1]) if '--limit' in sys.argv else 100
     idx = json.loads((ROOT / 'index.json').read_text(encoding='utf-8'))[:limit]
     made = miss = 0

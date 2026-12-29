@@ -118,6 +118,95 @@ function featureList(fm) {
     }));
 }
 
+/* ---------- 普通仓库兜底：README / package.json / pyproject.toml / go.mod ----------
+ * VitePress 站点有 hero: frontmatter，普通开源仓库没有 —— 后者占绝大多数。
+ * 没有这一层兜底，content.headline 永远是空字符串，视频卡片全程没有
+ * 「这个项目到底干什么」的信息。
+ */
+
+/* 跳过 badge / 空行 / 引用块 / 分隔线 / 标题，取 README 里第一段真正的正文 */
+function readmeFirstParagraph(md) {
+  if (!md) return '';
+  const lines = md.split(/\r?\n/);
+  let inFence = false;
+  const out = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (!line) { if (out.length) break; continue; }              // 段落结束
+    if (/^#/.test(line)) { if (out.length) break; continue; }    // 跳过标题
+    if (/^>\s?/.test(line)) continue;                            // 引用块
+    if (/^[-*_]{3,}$/.test(line)) continue;                      // 分隔线
+    if (/^\[!\[/.test(line)) continue;                           // badge 行
+    if (/^!\[/.test(line) && /\]\(.+\)/.test(line) && out.length === 0 && line.length < 400) continue;
+    if (/^<[^>]+>/.test(line) && out.length === 0) continue;     // HTML 居中/badge 块
+    // 整行就是图片（可能带链接包装），跳过
+    if (/^(\[)?!\[[^\]]*\]\([^)]+\)(\]\([^)]+\))?[\s\S]*$/.test(line) && !/[\u4e00-\u9fff]|[A-Za-z]{4,}/.test(line.replace(/!\[[^\]]*\]\([^)]+\)/g, ''))) continue;
+    out.push(line);
+  }
+  let text = out.join(' ').replace(/\s+/g, ' ').trim();
+  // 去掉行内 markdown：链接 [文字](url) → 文字，加粗/斜体标记，行内代码反引号
+  text = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+  text = text.replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1');
+  text = text.replace(/`([^`]+)`/g, '$1');
+  text = text.replace(/<[^>]+>/g, '');
+  // 太长就截到第一个句号/分号，没有则硬截
+  if (text.length > 160) {
+    const cut = text.slice(0, 160).search(/[。；;.!?！？]/);
+    text = cut > 20 ? text.slice(0, cut + 1) : text.slice(0, 158) + '…';
+  }
+  return text.trim();
+}
+
+function readmeTitle(md) {
+  if (!md) return '';
+  const lines = md.split(/\r?\n/);
+  let inFence = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const m = line.match(/^#{1,2}\s+(.+)$/);
+    if (!m) continue;
+    let t = m[1].trim();
+    // 去掉标题里裹的 badge / 链接 / 强调标记
+    t = t.replace(/!?\[[^\]]*\]\([^)]*\)/g, '');
+    t = t.replace(/<[^>]+>/g, '');
+    t = t.replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1');
+    t = t.replace(/\s+/g, ' ').trim();
+    if (t) return t;
+  }
+  return '';
+}
+
+/* package.json / pyproject.toml / go.mod 里取项目名和一句话描述 */
+function manifestMeta() {
+  try {
+    if (existsSync(join(dir, 'package.json'))) {
+      const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+      const nm = (p.name || '').replace(/^@[^/]+\//, '');
+      if (nm || p.description) return { name: nm, desc: p.description || '' };
+    }
+  } catch {}
+  try {
+    if (existsSync(join(dir, 'pyproject.toml'))) {
+      const t = readFileSync(join(dir, 'pyproject.toml'), 'utf8');
+      const nm = (t.match(/^name\s*=\s*["']([^"']+)["']/m) || [])[1] || '';
+      const ds = (t.match(/^description\s*=\s*["']([^"']+)["']/m) || [])[1] || '';
+      if (nm || ds) return { name: nm, desc: ds };
+    }
+  } catch {}
+  try {
+    if (existsSync(join(dir, 'go.mod'))) {
+      const t = readFileSync(join(dir, 'go.mod'), 'utf8');
+      const mod = (t.match(/^module\s+(\S+)/m) || [])[1] || '';
+      if (mod) return { name: mod.split('/').pop(), desc: '' };
+    }
+  } catch {}
+  return { name: '', desc: '' };
+}
+
 /* ---------- 目录：形如 | 01 | [Agent 是什么？](./docs/x.md) | 能学到什么 | ---------- */
 function chapters(text) {
   const out = [];
@@ -148,12 +237,17 @@ if (existsSync(join(dir, 'package.json'))) {
   try { const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); if (p.name) repo = p.name; } catch {}
 }
 
+/* 兜底链：VitePress hero → README 首标题/首段 → manifest → 空字符串（由 make-video.mjs 用 GitHub API desc 补） */
+const readmeName = readmeTitle(readmeMd);
+const readmeDesc = readmeFirstParagraph(readmeMd);
+const mf = manifestMeta();
+
 const content = {
   repo,
   license: detectLicense(dir),
-  name: hero.name || repo,
-  headline: hero.text || '',
-  tagline: hero.tagline || '',
+  name: hero.name || readmeName || mf.name || repo,
+  headline: hero.text || readmeDesc || mf.desc || '',
+  tagline: hero.tagline || (hero.text ? '' : readmeDesc) || '',
   emoji: (hero.name || '').match(/^(\p{Extended_Pictographic})/u)?.[1] || '🧭',
   namePlain: (hero.name || repo).replace(/^\p{Extended_Pictographic}\s*/u, ''),
   chapters: chs.slice(0, 14),

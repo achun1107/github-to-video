@@ -20,5 +20,8 @@ canvas{display:block;width:100vw;height:100vh;margin:0 auto}
 <!-- 数据与版式先于 film.js 挂上 window.CONTENT / window.RECIPE -->
 <script src="content.js"></script>
 <script src="recipe.js"></script>
+<!-- 解说字幕：由 audio/vo1.srt 生成（gen-vo-subs.py）。没有配音时文件不存在，
+     404 不影响后续脚本，film-batch.js 会回落到内置兜底两句。 -->
+<script src="vo-subs.js"></script>
 <script src="film.js"></script>
 </body></html>

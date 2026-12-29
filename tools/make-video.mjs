@@ -78,6 +78,7 @@ function gitProxyArgs() {
 }
 
 const GIT_PROXY = gitProxyArgs();
+const SRC_ROOT = ROOT;   // 仓库根，子进程 cwd 用
 
 /* 1 · 仓库就位 */
 let repoDir;
@@ -102,6 +103,10 @@ run(process.execPath, [join(HERE, 'extract-content.mjs'), repoDir, '-o', join(ou
 const content = JSON.parse(readFileSync(join(outDir, 'content.json'), 'utf8'));
 const meta = await repoMeta(repoArg, content);
 meta.hook = pickHook(meta);
+/* 抽取兜底的最后一环：README / manifest 都没抽出 headline 时，
+ * 用 GitHub API 的 description 补上，否则卡片上「这个项目干什么」是空的。 */
+if (!content.headline && meta.desc) content.headline = meta.desc;
+if (!content.tagline && meta.desc) content.tagline = meta.desc;
 content.url = meta.url;
 content.topics = meta.topics;
 content.pushed = meta.pushed;
@@ -129,13 +134,38 @@ if (!existsSync(join(outDir, 'assets/repo.png')) && existsSync(join(ROOT, 'asset
 /* film.js 默认每次按最新 meta 重新生成（手改过的用 --keep-film 保留） */
 if (!existsSync(join(outDir, 'film.js')) || !has('--keep-film')) {
   writeFileSync(join(outDir, 'film.js'), buildFilm(meta), 'utf8');
-  writeFileSync(join(outDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
   console.log(`film.js（18s 模板）→ ${join(outDir, 'film.js')}`);
 }
+/* meta.json 始终落盘：下游（batch-tts3 --proj、gen-vo-subs）靠它拿 hook 和仓库数据。
+ * 放在 --keep-film 分支外面，否则保留手改 film.js 时配音会读不到 hook。 */
+writeFileSync(join(outDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
 
 /* 2.65 · 仓库页截图：真实 GitHub 页是证据卡的核心素材，缺了直接中止 */
 if (!existsSync(join(outDir, 'assets/repo.png'))) {
   run(PY, [join(HERE, 'shot-github.py'), meta.url, '-o', join(outDir, 'assets/repo.png')]);
+}
+
+/* 2.7 · 配音 + 字幕：没有解说的片子发不出去（抖音前 3 秒没人声基本等于划走）。
+ *      batch-tts3.py --proj 会读 meta.json 自动校准到 17 秒左右。
+ *      生成后把 vo1.srt 转成 vo-subs.js，film-batch.js 靠 window.VO_SUBS 上字幕。 */
+const voMp3 = join(outDir, 'audio/vo1.mp3');
+const voSrt = join(outDir, 'audio/vo1.srt');
+if (!existsSync(voMp3)) {
+  try {
+    run(PY, [join(HERE, 'batch-tts3.py'), '--proj', outDir], { cwd: SRC_ROOT });
+  } catch (e) {
+    console.error('\n[配音失败] 没有解说，这条片子不能发。');
+    console.error('  常见原因：edge-tts 连不上（需要外网）、或 edge-tts 没装。');
+    console.error('  单独排查：python tools/batch-tts3.py --proj ' + outDir);
+    process.exit(3);
+  }
+} else {
+  console.log(`\n配音已存在，跳过合成：${voMp3}`);
+}
+if (existsSync(voSrt)) {
+  run(PY, [join(HERE, 'gen-vo-subs.py'), '--proj', outDir], { cwd: SRC_ROOT });
+} else {
+  console.warn('⚠️ 没有生成 vo1.srt，字幕会走兜底两句。');
 }
 
 if (noRender) { console.log('\n--no-render：内容/recipe/film 已更新，渲染跳过。'); process.exit(0); }
@@ -207,12 +237,18 @@ function human(n) {
 }
 function pickHook(m) {
   const topics = m.topics.join(' ').toLowerCase();
-  if (/(ai|llm|agent|gpt)/.test(topics)) return ['AI 界最疯的那个项目来了', '上线一个月就冲到前面这个数'];
+  // 副标题里的时长必须和卡片上的 AGE_TEXT 同源，否则同一支片子里
+  // 标题说「一个月」、卡片说「两个月」，观众一眼看出是模板套的。
+  const p = ageParts(m.created);
+  const span = !p ? '' : (p.days < 30 ? `${p.days} 天`
+    : (p.days < 365 ? `${p.months} 个月` : `${p.years} 年`));
+  const ramp = span ? `上线 ${span} 就冲到前面这个数` : '上线就冲到前面这个数';
+  if (/(ai|llm|agent|gpt)/.test(topics)) return ['AI 界最疯的那个项目来了', ramp];
   if (/(cli|tool|terminal)/.test(topics)) return ['命令行界最好用的那个来了', '装一次，一辈子省事'];
   if (/(web|frontend|ui|design)/.test(topics)) return ['前端界最会做界面的那个来了', '上手就能抄的界面库'];
   if (/(android|ios|mobile)/.test(topics)) return ['手机界最省的优化工具来了', '一台旧手机直接复活'];
   const domain = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
-  return [`${domain}界最狠的那一个来了`, '上线一个月就冲到前面这个数'];
+  return [`${domain}界最狠的那一个来了`, ramp];
 }
 function jsq(text) {
   return String(text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');

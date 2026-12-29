@@ -9,6 +9,7 @@ v2 的文案约 180 字 → 21–24 秒，超了。v3 砍到 4 句、约 130 字
 import json
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -58,11 +59,21 @@ def script_for(d, hook, sub):
     return ''.join(parts)
 
 
-def synth(text, mp3, srt, rate):
-    subprocess.run([sys.executable, '-m', 'edge_tts', '-t', text,
-                    '-v', 'zh-CN-YunxiNeural', f'--rate={rate}', '--pitch=+5Hz',
-                    '--write-media', str(mp3), '--write-subtitles', str(srt)],
-                   check=True, capture_output=True)
+def synth(text, mp3, srt, rate, tries=3):
+    """edge-tts 服务端会偶发 NoAudioReceived（同一文本重跑即过），
+    不重试的话一条片子就白做了。"""
+    last = None
+    for i in range(tries):
+        r = subprocess.run([sys.executable, '-m', 'edge_tts', '-t', text,
+                            '-v', 'zh-CN-YunxiNeural', f'--rate={rate}', '--pitch=+5Hz',
+                            '--write-media', str(mp3), '--write-subtitles', str(srt)],
+                           capture_output=True)
+        if r.returncode == 0:
+            return
+        last = r
+        time.sleep(1.5 * (i + 1))
+    err = (last.stderr or b'').decode('utf-8', 'replace')[-300:] if last else ''
+    raise RuntimeError(f'edge_tts 连续 {tries} 次失败：{err}')
 
 
 def adur(p):

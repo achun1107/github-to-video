@@ -18,9 +18,20 @@ engine/fonts/
 # ä¿ç•™æ ·ä¾‹
 !examples/samples/*.mp4
 
-# Python »º´æ
+# Python ï¿½ï¿½ï¿½ï¿½
 __pycache__/
 *.pyc
 
-# µÚÈı·½ÒôÆµ£¨ÓÃ tools/get-real-bgm.py ÏÂÔØ£©
+# ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æµï¿½ï¿½ï¿½ï¿½ tools/get-real-bgm.py ï¿½ï¿½ï¿½Ø£ï¿½
 audio/bgm/real/
+
+# å•æ¡è·¯å¾„ï¼ˆmake-video.mjsï¼‰åœ¨ä»“åº“æ ¹ç”Ÿæˆçš„å·¥ç¨‹æ–‡ä»¶
+/content.js
+/content.json
+/film.js
+/meta.json
+/recipe.js
+/vo-subs.js
+/assets/
+/audio/vo1.mp3
+/audio/events.json
