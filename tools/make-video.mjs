@@ -69,6 +69,9 @@ run(process.execPath, [join(HERE, 'extract-content.mjs'), repoDir, '-o', join(ou
 const content = JSON.parse(readFileSync(join(outDir, 'content.json'), 'utf8'));
 const meta = await repoMeta(repoArg, content);
 meta.hook = pickHook(meta);
+content.url = meta.url;
+content.topics = meta.topics;
+content.pushed = meta.pushed;
 writeFileSync(join(outDir, 'content.js'),
   'window.CONTENT = ' + JSON.stringify(content, null, 2) + ';\n', 'utf8');
 console.log(`content.js → ${join(outDir, 'content.js')}`);
@@ -187,7 +190,29 @@ function buildFilm(m) {
     .replace('__CREATED__', m.created)
     .replace('__DESC__', jsq(m.desc))
     .replace('__TOPICS__', JSON.stringify(m.topics))
+    .replace('__AGE__', ageText(m.created))
+    .replace('__AGE_HOT__', ageHot(m.created))
     .replace('__DAYS__', '0');
+}
+
+function ageParts(created) {
+  const d = new Date(created);
+  if (Number.isNaN(d.getTime())) return null;
+  const days = Math.max(0, Math.round((Date.now() - d.getTime()) / 86400000));
+  if (days < 30) return { days, text: '上线才 ' + days + ' 天' };
+  if (days < 365) return { days, months: Math.max(1, Math.round(days / 30)), text: '上线 ' + Math.max(1, Math.round(days / 30)) + ' 个月' };
+  return { days, years: Math.max(1, Math.round(days / 365)), text: '上线 ' + Math.max(1, Math.round(days / 365)) + ' 年' };
+}
+function ageText(created) {
+  const p = ageParts(created);
+  return p ? p.text : '已上线';
+}
+function ageHot(created) {
+  const p = ageParts(created);
+  if (!p) return '攒出来的热度';
+  if (p.days < 30) return '刚上线就攒出来的热度';
+  if (p.days < 365) return '上线 ' + p.months + ' 个月攒出来的热度';
+  return '上线 ' + p.years + ' 年攒下来的热度';
 }
 
 /* 2.7 · 字体兜底：engine/fonts 缺文件会卡死 READY，先 --check 不齐就调 get_fonts.py 下载 */

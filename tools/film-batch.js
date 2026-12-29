@@ -22,14 +22,8 @@ const OWNER = '__OWNER__';
 const LANG = '__LANG__';
 const CREATED = '__CREATED__';
 const TAGLINE = '__DESC__';
-const AGE_TEXT = (() => {
-  const created = new Date(CREATED);
-  if (Number.isNaN(created.getTime())) return '已上线';
-  const days = Math.max(0, Math.round((Date.now() - created.getTime()) / 86400000));
-  if (days < 30) return '上线才 ' + days + ' 天';
-  if (days < 365) return '上线 ' + Math.round(days / 30) + ' 个月';
-  return '上线 ' + Math.round(days / 365) + ' 年';
-})();
+const AGE_TEXT = '__AGE__';
+const AGE_HOT = '__AGE_HOT__';
 
 const C = {
   bg: RBG.color || '#0D0D0D',
@@ -47,7 +41,7 @@ const C = {
 };
 
 const DUR = 18.0;
-const T = { head: 0.15, c1: 1.15, c2: 4.05, c3: 8.30, c4: 12.60, c5: 16.4, outro: 16.8 };
+const T = { head: 0.15, c1: 1.15, c2: 4.05, c3: 8.30, c4: 12.60, c5: 16.6, outro: 16.8 };
 
 /* 说明条 = 解说原句（由 vo1.srt 注入 window.VO_SUBS）
  * 绝不另写一套文案，否则画面上显示的和观众听到的是两套话。 */
@@ -415,7 +409,7 @@ function card6(fr, lt) {
   fr.text('为什么值得看', W / 2, 610, { font: 'sans', size: 46, color: C.ink, a: ss(lt, -0.06, 0.18) });
 
   const pts = [
-    ['1', STARS + ' Star · ' + FORKS + ' Fork', AGE_TEXT + '攒出来的热度'],
+    ['1', STARS + ' Star · ' + FORKS + ' Fork', AGE_HOT],
     ['2', 'MIT 许可 · 全开源', '复制、改造、商用都行'],
     ['3', LANG + ' 单一语言栈', '看得懂，改得动'],
   ];
@@ -454,7 +448,7 @@ function card8(fr, lt) {
   fr.text('值得点进去看看', W / 2, 640, { font: 'sans', size: 56, color: C.ink, a: ss(lt, -0.06, 0.2) });
   fr.line(300, 750, 780, 750, { w: 2, color: C.line, a: ss(lt, 0.06, 0.3) });
 
-  const lines = [[STARS + ' ★', C.stroke], [LANG || 'Multi', C.green], [CREATED.slice(0, 7) + ' 上线', C.gold]];
+  const lines = [[STARS + ' ★', C.stroke], [LANG || 'Multi', C.green], [AGE_TEXT, C.gold]];
   lines.forEach((l, i) => {
     const a = ss(lt, 0.1 + i * 0.1, 0.36 + i * 0.1);
     fr.text(l[0], W / 2, 830 + i * 96, { font: 'sans', size: 78, color: l[1], a });
