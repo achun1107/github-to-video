@@ -29,10 +29,38 @@
 
 ## 快速开始
 
-```bash
-pip install playwright pillow numpy scipy pyyaml edge-tts
-python -m playwright install chromium
+### 依赖
 
+```bash
+pip install -r requirements.txt
+python -m playwright install chrome
+```
+
+除 Python 包之外还需要系统里有这几样（Windows 下路径要能直接调用）：
+
+| 工具 | 用途 | 说明 |
+|---|---|---|
+| `git` | 浅克隆仓库 | 认证失败时设 `GIT_TERMINAL_PROMPT=0`，并配好代理（见下） |
+| `ffmpeg` / `ffprobe` | 渲染、混音、抽帧、封面 | [ffmpeg.org](https://ffmpeg.org/download.html)，解压后把 `bin/` 加进 `PATH` |
+| `node` (18+) | 跑 `make-video.mjs` 等入口 | [nodejs.org](https://nodejs.org)，或 `scoop install nodejs` |
+| Chrome | Playwright 截图 / 渲染 | 不用额外装，`python -m playwright install chrome` 会装到用户目录 |
+
+国内网络拉 github.com 常被重置，项目会自动读系统代理（注册表 `ProxyServer`）；
+也可以手动指定：`$env:GIT_PROXY="http://127.0.0.1:7897"`（或系统代理开着即可）。
+
+### Windows 注意事项
+
+- **命令行编码**：日志里的中文乱码时先跑一次 `chcp 65001`（或把终端换成 Windows Terminal）。
+- **长路径**：工程目录建议放在盘根附近（如 `D:\DSH\achun\`），别放在超深的路径里——
+  `_repos` 会叠加很长，超过 260 字符后部分工具会打不开文件。
+- **Junction（目录软链）**：`make-video.mjs` 会往工程里写 `engine` junction 指回仓库。
+  有的网盘 / 杀毒软件会拦 junction，报 `Permission denied` 时把工程目录排除即可。
+- **并发 Chrome**：`--jobs 4` 意味着同时开 4 个无头 Chrome，内存至少留 4 GB 余量；
+  渲染失败先降到 `--jobs 2` 再看日志。
+- **edge-tts**：偶发网络失败会自动重试 3 次；仍然失败时检查代理是否放行
+  `speech.platform.bing.com`。
+
+```bash
 node tools/make-video.mjs --repo https://github.com/owner/repo --out . --jobs 4
 ```
 
@@ -63,8 +91,9 @@ python tools/publish-kit.py --proj .        # publish/cover.jpg + publish/copy.t
 `publish-kit.py` 输出刻意保持三行：标题（≤24 个中文视觉宽度，含话题标签和完整仓库名）、
 正文（是什么/解决什么/为什么现在值得看）、话题（固定不超过 5 个）。标题不塞钩子，
 是因为钩子已经由封面大字承担；完整仓库名保留在标题里，平台搜索更容易命中。
-封面默认取 0.5 秒的钩子卡帧，并裁掉底部解说字幕；不再二次叠字，避免重复标题、
-出框和遮挡成片元素。仓库根的 `assets/repo.png` 现在会带占位哨兵，新工程必须重新截图。
+封面默认取 6 秒的数字卡帧（那一帧本身就是设计好的成品版式：仓库名 + Star/Fork/日期 +
+一句话功能 + 截图），原样抽出不裁切不叠字；左下角播放器时间码用 `delogo` 抹掉。
+仓库根的 `assets/repo.png` 现在会带占位哨兵，新工程必须重新截图。
 
 > `extract-content.mjs` 是纯规则解析，目前只认 VitePress 风格的 `index.md`
 > frontmatter（`hero:` / `features:` 缩进结构）。普通 GitHub 仓库抽不出

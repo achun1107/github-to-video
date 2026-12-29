@@ -1,0 +1,7 @@
+# Python 依赖（3.10+）。装完之后还要跑一次 `python -m playwright install chrome`，
+# 并确认系统里有 git / ffmpeg / ffprobe / node（见 README「Windows 注意事项」）。
+numpy>=1.26
+scipy>=1.11
+pillow>=10.0
+playwright>=1.40
+edge-tts>=6.1

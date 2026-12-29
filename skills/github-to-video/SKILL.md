@@ -41,8 +41,8 @@ metadata:
 
 ```bash
 # 0. 装依赖 + 字体（fonts 43MB，仓库不带，SIL OFL 授权）
-python -m pip install playwright pillow numpy scipy pyyaml edge-tts
-python -m playwright install chromium
+python -m pip install -r requirements.txt
+python -m playwright install chrome
 python engine/get_fonts.py
 
 # 1. 一键出片（自动：浅克隆 → 抽内容 → recipe.js → film.js → 渲染 → 配乐 → 混音）
