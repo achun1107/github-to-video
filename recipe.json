@@ -1,7 +1,7 @@
 {
   "hook": { "y1": 296, "y2": 423, "size1": 84, "size2": 56, "maxWidth": 940 },
-  "card": { "x": 68, "y": 515, "w": 943, "h": 1075, "r": 44, "border": 5, "borderColor": "#F79450" },
-  "chip": { "y": 1520, "size": 56, "padX": 32, "maxWidth": 880, "radius": 14, "bg": "rgba(18,18,22,0.80)", "keyColor": "#E8613C", "text": "#FFFFFF" },
+  "card": { "x": 68, "y": 515, "w": 943, "h": 1000, "r": 44, "border": 5, "borderColor": "#F79450" },
+  "chip": { "y": 1665, "size": 56, "padX": 32, "maxWidth": 880, "radius": 14, "bg": "rgba(18,18,22,0.80)", "keyColor": "#E8613C", "text": "#FFFFFF" },
   "bg": { "color": "#0D0D0D", "plus": { "gap": 96, "arm": 9, "alpha": 0.075, "accent": 0.16 } },
   "colors": {
     "card": "#F4EEE0", "card2": "#FBF6EC", "ink": "#26262B", "ink2": "#4A4A52",

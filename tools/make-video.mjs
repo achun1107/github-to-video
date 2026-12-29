@@ -151,12 +151,25 @@ if (!existsSync(join(outDir, 'assets/repo.png'))) {
 const voMp3 = join(outDir, 'audio/vo1.mp3');
 const voSrt = join(outDir, 'audio/vo1.srt');
 if (!existsSync(voMp3)) {
-  try {
-    run(PY, [join(HERE, 'batch-tts3.py'), '--proj', outDir], { cwd: SRC_ROOT });
-  } catch (e) {
+  /* edge-tts 偶发 NoAudioReceived，batch-tts3 内部已重试 3 次；这里再给 2 轮脚本级重试。
+   * 实测同一文本抖动时连跑 4 次全过，多给两轮能救回大部分网络抖动。 */
+  let voOk = false;
+  for (let round = 1; round <= 3 && !voOk; round++) {
+    try {
+      run(PY, [join(HERE, 'batch-tts3.py'), '--proj', outDir], { cwd: SRC_ROOT });
+      voOk = true;
+    } catch (e) {
+      if (round < 3) { console.warn(`\n[配音第 ${round} 轮失败，${5 * round}s 后重试]`); sleepSync(5000 * round); }
+    }
+  }
+  if (!voOk) {
     console.error('\n[配音失败] 没有解说，这条片子不能发。');
     console.error('  常见原因：edge-tts 连不上（需要外网）、或 edge-tts 没装。');
-    console.error('  单独排查：python tools/batch-tts3.py --proj ' + outDir);
+    console.error('  截图和文案已经做好，不用从头跑，网络恢复后执行：');
+    console.error(`    python tools/batch-tts3.py --proj ${outDir}`);
+    console.error(`    python tools/gen-vo-subs.py --proj ${outDir}`);
+    console.error(`    python engine/render.py ${outDir} --jobs 4`);
+    console.error(`    python tools/mix.py ${outDir} --lufs -14 --bg 0.16`);
     process.exit(3);
   }
 } else {
@@ -236,19 +249,70 @@ function human(n) {
   return String(n);
 }
 function pickHook(m) {
-  const topics = m.topics.join(' ').toLowerCase();
-  // 副标题里的时长必须和卡片上的 AGE_TEXT 同源，否则同一支片子里
-  // 标题说「一个月」、卡片说「两个月」，观众一眼看出是模板套的。
+  const topics = (m.topics || []).join(' ').toLowerCase();
+  /* 副标题里的时长必须和卡片上的 AGE_TEXT 同源，否则同一支片子里
+   * 标题说「一个月」、卡片说「两个月」，观众一眼看出是模板套的。 */
   const p = ageParts(m.created);
   const span = !p ? '' : (p.days < 30 ? `${p.days} 天`
     : (p.days < 365 ? `${p.months} 个月` : `${p.years} 年`));
   const ramp = span ? `上线 ${span} 就冲到前面这个数` : '上线就冲到前面这个数';
+  const stars = Number(m.stars) || 0;
+
+  /* 钩子强度必须跟数据强度匹配。2 Star 的仓库挂「最疯的那个」，观众点进来
+   * 看到数字第一反应是「被骗了」，算法也会按「标题夸大 + 内容不符」判低质。
+   * 按 stars 分四档：强词只给头部，低星仓库改走「功能描述」角度。 */
+  const niche = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
+  if (stars < 100) {
+    /* 低星：不吹热度，吹功能。优先用仓库 description 的第一句（作者自己写的
+     * 一句话介绍，比按语言套的「X 圈小工具」精准得多），没有就按语言给描述式钩子 */
+    /* header() 是单行自适应字号：标题越长字越小，22 字会缩到 40px 失去冲击力。
+     * 所以钩子限 16 字（84px × 16 ≈ 940 刚好满行），超长的 description 不硬塞。
+     * 拉丁字母按 0.56 折算宽度，和 film-batch.js 的 vw() 同口径。 */
+    const first = String(m.desc || '').split(/[。.!！?？\n]/)[0].trim();
+    const vwOf = str => Array.from(str).reduce((n, ch) => n + (/[\u4e00-\u9fff]/.test(ch) ? 1 : 0.56), 0);
+    if (first.length >= 6 && vwOf(first) <= 16) return [first, '刚上线，值得关注'];
+    /* description 太长：取第一个逗号前的半句，还太长就退回语言兜底 */
+    const half = first.split(/[，,、；;]/)[0].trim();
+    if (half.length >= 6 && vwOf(half) <= 16) return [half, '刚上线，值得关注'];
+    /* description 用不上：用 topics 映射一个功能词，比「X 圈小工具」更有信息量 */
+    /* 按映射表的顺序匹配（越靠前越具体），而不是按 topics 原始顺序——
+     * 否则一个「短视频 + ai-agent」双标签的仓库会被叫成「AI 工具」。 */
+    const topicNouns = [['short-video', '短视频工具'], ['video', '视频工具'], ['game-engine', '游戏引擎'], ['game', '游戏'],
+      ['web-framework', 'Web 框架'], ['ui-library', 'UI 库'], ['static-site', '静态站工具'], ['frontend', '前端工具'],
+      ['cli', '命令行工具'], ['automation', '自动化工具'], ['devops', '运维工具'], ['testing', '测试工具'],
+      ['security', '安全工具'], ['database', '数据库工具'], ['parser', '解析器'], ['docs', '文档工具'], ['blog', '博客工具'],
+      ['ai-agent', 'AI 工具'], ['agent', 'AI 工具'], ['llm', '大模型工具'], ['bot', '机器人工具'], ['ai', 'AI 工具']];
+    const tl = topics.split(/\s+/).filter(Boolean);
+    const hit = topicNouns.find(([k]) => tl.includes(k));
+    if (hit) return [`新出的一个${hit[1]}`, '刚上线，值得关注'];
+    return [`${niche}圈新出的一个小工具`, '刚上线，值得关注'];
+  }
+  if (stars < 1000) {
+    const mid = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
+    if (/(ai|llm|agent|gpt)/.test(topics)) return ['小众但好用的 AI 项目', '被低估的宝藏仓库'];
+    if (/(cli|tool|terminal)/.test(topics)) return ['被低估的命令行神器', '用过的都说省事'];
+    if (/(web|frontend|ui|design)/.test(topics)) return ['小众但好用的前端库', '被低估的宝藏项目'];
+    if (/(android|ios|mobile)/.test(topics)) return ['被低估的手机端工具', '小众但真的好用'];
+    return [`${mid}圈被低估的宝藏项目`, '小众但好用'];
+  }
+  if (stars < 10000) {
+    const dom = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
+    if (/(ai|llm|agent|gpt)/.test(topics)) return ['AI 圈这个项目不简单', ramp];
+    if (/(cli|tool|terminal)/.test(topics)) return ['命令行圈这个工具不简单', '装一次，一辈子省事'];
+    if (/(web|frontend|ui|design)/.test(topics)) return ['前端圈这个库不简单', '上手就能抄的界面'];
+    if (/(android|ios|mobile)/.test(topics)) return ['手机圈这个工具不简单', '一台旧手机直接复活'];
+    return [`${dom}圈这个项目不简单`, ramp];
+  }
+  /* 10000+：头部项目，强词站得住 */
   if (/(ai|llm|agent|gpt)/.test(topics)) return ['AI 界最疯的那个项目来了', ramp];
   if (/(cli|tool|terminal)/.test(topics)) return ['命令行界最好用的那个来了', '装一次，一辈子省事'];
   if (/(web|frontend|ui|design)/.test(topics)) return ['前端界最会做界面的那个来了', '上手就能抄的界面库'];
   if (/(android|ios|mobile)/.test(topics)) return ['手机界最省的优化工具来了', '一台旧手机直接复活'];
-  const domain = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
-  return [`${domain}界最狠的那一个来了`, ramp];
+  return [`${niche}界最狠的那一个来了`, ramp];
+}
+function sleepSync(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* 阻塞等待：脚本本身是顺序执行，不需要异步化 */ }
 }
 function jsq(text) {
   return String(text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');

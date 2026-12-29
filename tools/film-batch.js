@@ -1,6 +1,6 @@
 /* 批量模板：一条仓库数据 → 一支 34.8s 竖屏短片（参考片版式，内容由数据驱动）
  *
- * 版式常量来自 recipe.js（cangjie 蒸馏：卡 943×1075@(68,515)、标题 y296、说明条 y1520）
+ * 版式常量来自 recipe.js（cangjie 蒸馏：卡 943×1000@(68,515)、标题 y296、说明条 y1665）
  * 卡片顺序：证据卡 → 数字卡 → 标签卡 → 结论卡；每张卡的内容都来自 CONTENT。
  */
 (function () {
@@ -63,7 +63,7 @@ function cardBox(fr, k, o) {
   const x = o.x == null ? (RCARD.x || 68) : o.x;
   const w = o.w == null ? (RCARD.w || 943) : o.w;
   const y = o.y == null ? ((RCARD.y || 515) - SHIFT) : o.y;
-  const h = o.h == null ? (RCARD.h || 1075) : o.h;
+  const h = o.h == null ? (RCARD.h || 1000) : o.h;
   const r = o.r == null ? (RCARD.r || 44) : o.r;
   const bw = o.bw == null ? (RCARD.border || 5) : o.bw;
   fr.g({ a }, () => {
@@ -184,11 +184,27 @@ function captionChip(fr, str, a) {
     size -= 4;
     if (size < 26) { size = 26; break; }
   }
-  if (lines.length > 2) {
-    /* 仍超两行：硬折成两行 */
-    const full = str;
-    let cut = Math.ceil(full.length / 2);
-    lines = [full.slice(0, cut), full.slice(cut)];
+  if (lines.length > 2 || lines.some(l => sizeOf(l, size) > maxW)) {
+    /* 标点切不开（整句无逗号）或某行仍超宽：按字符贪心折，最多 2 行。
+     * 不做这一步，fr.text 不限宽，字幕会左右溢出画布被裁掉。 */
+    const full = Array.from(str);
+    const fits = arr => sizeOf(arr.join(''), size) <= maxW;
+    if (fits(full)) {
+      lines = [full.join('')];
+    } else {
+      /* 找一个切点让两行都装得下，优先切在标点后 */
+      /* 从中点向两边找最近的合法切点：两行宽度最均衡，读起来不头重脚轻 */
+      let cut = -1;
+      const mid = Math.ceil(full.length / 2);
+      for (let d = 0; d < full.length; d++) {
+        for (const c of [mid - d, mid + d]) {
+          if (c > 0 && c < full.length && fits(full.slice(0, c)) && fits(full.slice(c))) { cut = c; break; }
+        }
+        if (cut > 0) break;
+      }
+      if (cut > 0) lines = [full.slice(0, cut).join(''), full.slice(cut).join('')];
+      else lines = [str];
+    }
   }
 
   const lineH = Math.round(size * 1.42);
@@ -247,7 +263,7 @@ function subtitles(fr, t) {
 function card1(fr, lt) {
   cardBox(fr, 1);
   const bx = RCARD.x || 68, by = (RCARD.y || 515) - SHIFT;
-  const bw = RCARD.w || 943, bh = RCARD.h || 1075;
+  const bw = RCARD.w || 943, bh = RCARD.h || 1000;
   const ratio = REPO_IMG.naturalWidth ? REPO_IMG.naturalHeight / REPO_IMG.naturalWidth : 0.78;
   /* 截图占卡片上部 70%，剩下 30% 留给仓库名和说明条 */
   const maxH = bh * 0.70;
@@ -299,15 +315,28 @@ function card1(fr, lt) {
 
 function card2(fr, lt) {
   cardBox(fr, 1);
-  fr.text('这个项目有多热', W / 2, 610, { font: 'sans', size: 44, color: C.ink, a: ss(lt, -0.06, 0.18) });
+  fr.text('这个项目是干什么的', W / 2, 610, { font: 'sans', size: 44, color: C.ink, a: ss(lt, -0.06, 0.18) });
   fr.text('GitHub 上的真实数字', W / 2, 666, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.0, 0.22) });
+
+  /* 功能描述：extract-content 抽出来的 headline（CT.headline），没有就退 TAGLINE。
+   * 中段（4-8s）观众还没划走，这时候讲功能最有效，不能只堆三个数字。 */
+  const desc = (CT.headline || '').trim() || (TAGLINE || '').trim();
+  if (desc) {
+    const a0 = ss(lt, 0.04, 0.26);
+    const dl = wrapText(fr, desc, 820, 34, 2);
+    const lh = 50;
+    const dy0 = 712;
+    dl.forEach((ln, i) => fr.text(ln, W / 2, dy0 + i * lh, { font: 'sans', size: 34, color: C.ink2, a: a0 }));
+  }
 
   const cells = [[STARS, 'Star', C.stroke], [FORKS, 'Fork', C.blue], [CREATED.slice(5), 'Created', C.gold]];
   const cw = 260, gap = 40;
   const x0 = (W - (cw * 3 + gap * 2)) / 2;
+  const hasDesc = !!desc;
+  const cellY = hasDesc ? 850 : 762;
   cells.forEach((c, i) => {
     const a = ss(lt, 0.02 + i * 0.05, 0.24 + i * 0.05);
-    const x = x0 + i * (cw + gap), y = 762;
+    const x = x0 + i * (cw + gap), y = cellY;
     fr.rect(x, y, cw, 250, { r: 26, fill: c[2], a: a * 0.10 });
     fr.rect(x, y, cw, 250, { r: 26, stroke: c[2], strokeW: 2, a: a * 0.55 });
     fr.text(c[0], x + cw / 2, y + 106, { font: 'sans', size: 68, color: c[2], a, align: 'c' });
@@ -319,14 +348,15 @@ function card2(fr, lt) {
   const widths = tags.map(t => fr.measure(t, { font: 'mono', size: tSize }) + tPad);
   const totalW = widths.reduce((a, b) => a + b, 0) + tGap * (tags.length - 1);
   let tx = (W - totalW) / 2;
+  const tagY = hasDesc ? 1160 : 1090;
   tags.forEach((t, i) => {
     const a = ss(lt, 0.16 + i * 0.05, 0.38 + i * 0.05);
     const tw = widths[i];
-    fr.rect(tx, 1090, tw, 56, { r: 28, fill: '#EFE7D8', a: a * 0.9 });
-    fr.text(t, tx + tw / 2, 1118, { font: 'mono', size: tSize, color: C.ink2, a });
+    fr.rect(tx, tagY, tw, 56, { r: 28, fill: '#EFE7D8', a: a * 0.9 });
+    fr.text(t, tx + tw / 2, tagY + 28, { font: 'mono', size: tSize, color: C.ink2, a });
     tx += tw + tGap;
   });
-  fr.text('开源 · 可读 · 能跑', W / 2, 1250, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.3, 0.52) });
+  fr.text('开源 · 可读 · 能跑', W / 2, hasDesc ? 1290 : 1250, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.3, 0.52) });
 }
 
 /* 按宽度折行：中文 1 字宽，拉丁 0.56；最多 maxLines 行 */
@@ -453,8 +483,8 @@ function card8(fr, lt) {
     const a = ss(lt, 0.1 + i * 0.1, 0.36 + i * 0.1);
     fr.text(l[0], W / 2, 830 + i * 96, { font: 'sans', size: 78, color: l[1], a });
   });
-  fr.text(CT.repo || (OWNER + '/' + REPO_NAME), W / 2, 1150, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
-  fr.text('MIT · 开源 · 可商用', W / 2, 1215, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
+  fr.text(CT.repo || (OWNER + '/' + REPO_NAME), W / 2, 1090, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
+  fr.text('MIT · 开源 · 可商用', W / 2, 1150, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
 }
 
 const CUES = [
