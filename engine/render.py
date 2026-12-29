@@ -63,6 +63,10 @@ def open_page(p, url):
 
 def shot(pg, t):
     pg.evaluate(f"seek({t})")
+    # seek() 只是改了 canvas 的位图，合成器还没把它提交到屏幕。立刻截会偶发截到
+    # 上一帧或半合成状态（实测同一时刻连截 4 次有 1 次不一致，--det 因此误报）。
+    # 等两帧 rAF 确保合成完成，再截图。
+    pg.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     return pg.screenshot(type="png")
 
 def with_page(proj, fn):
@@ -149,11 +153,25 @@ def events(proj):
     with_page(proj, go)
 
 def det(proj, n=12):
+    """确定性自检：同一批时刻乱序再截一遍，逐像素比对。
+
+    不能用 md5 严格比：canvas 的 drawImage + clip + 渐变在亚像素上会有 ±1/255 的
+    浮点噪声（实测最大 channel diff = 1，区域十几像素），肉眼不可见，但 md5 会判不等。
+    改成按像素比，容差 2/255，超过才算真的不确定。
+    """
     def go(pg):
+        from PIL import Image, ImageChops
+        import io
         end = pg.evaluate("END"); r = random.Random(7); ts = [round(r.uniform(0, end), 3) for _ in range(n)]
-        h1 = {t: hashlib.md5(shot(pg, t)).hexdigest() for t in ts}
+        def grab(t):
+            return Image.open(io.BytesIO(shot(pg, t))).convert("RGB")
+        base = {t: grab(t) for t in ts}
         order = ts[:]; r.shuffle(order)
-        bad = [t for t in order if hashlib.md5(shot(pg, t)).hexdigest() != h1[t]]
+        bad = []
+        for t in order:
+            d = ImageChops.difference(base[t], grab(t))
+            mx = max(e[1] for e in d.getextrema())
+            if mx > 2: bad.append((t, mx))
         print("deterministic" if not bad else f"NOT deterministic at {bad} —— 有东西在跨帧存状态或用了 Math.random()")
     with_page(proj, go)
 
