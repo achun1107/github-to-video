@@ -204,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def _video(self, path):
+    def _video(self, path, download=False):
         """带 Range 的视频响应。浏览器 <video> 靠 Range 请求做拖动和预加载，
         只给 200 全量响应时 Chrome 会先缓冲整段才显示首帧（表现为黑屏）。"""
         fp = Path(path)
@@ -213,6 +213,30 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self.send_response(404)
             self.end_headers()
+            return
+
+        if download:
+            # <a download> 在带查询参数的同源 URL 上会被 Chrome 忽略 download 属性，
+            # 必须由服务端用 Content-Disposition 给文件名，否则存成 video.txt。
+            try:
+                b = fp.read_bytes()
+            except OSError:
+                self.send_response(404)
+                self.end_headers()
+                return
+            fname = fp.parent.parent.name + ".mp4"   # <工程>/renders/final.mp4 → 工程名
+            from urllib.parse import quote
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Content-Disposition",
+                             f"attachment; filename=\"{fname}\"; filename*=UTF-8''{quote(fname)}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(b)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
             return
 
         rng = self.headers.get("Range")
@@ -290,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
             fp = Path(f).resolve()
             if not str(fp).startswith(str(ROOT)) and not str(fp).startswith(str(WORK)):
                 return self._json({"error": "路径不在允许范围内"}, 403)
-            return self._video(fp)
+            return self._video(fp, download=q.get("dl", ["0"])[0] == "1")
 
         self.send_response(404)
         self.end_headers()

@@ -306,7 +306,7 @@ function showResult(j){
     <div class="frames">${frames}</div>
     <div class="vwrap"><video src="/api/video?p=${encodeURIComponent(j.final)}" controls loop playsinline preload="auto"></video></div>
     <div class="spec">${fmtSpec(j.probe)}</div>
-    <a class="dl" href="/api/video?p=${encodeURIComponent(j.final)}" download>下载成片</a>
+    <a class="dl" href="/api/video?p=${encodeURIComponent(j.final)}&dl=1">下载成片</a>
   `;
   // 只给 metadata 时 Chrome 不会解码首帧，表现为黑屏。主动 seek 触发首帧解码。
   const v = previewEl.querySelector('video');
@@ -352,7 +352,7 @@ async function loadHist(){
         <div class="frames">${fr}</div>
         <div class="vwrap"><video src="/api/video?p=${encodeURIComponent(f)}" controls loop playsinline preload="auto"></video></div>
         <div class="spec" style="margin-top:12px">${esc(p.path)}</div>
-        <a class="dl" href="/api/video?p=${encodeURIComponent(f)}" download>下载成片</a>`;
+        <a class="dl" href="/api/video?p=${encodeURIComponent(f)}&dl=1">下载成片</a>`;
       const v = previewEl.querySelector('video');
       const kick = () => { try { v.currentTime = 0.1; } catch(e){} };
       if (v) {
