@@ -153,7 +153,11 @@ def main():
         makeup = opt("--comp-makeup", 3.0)
         filters.append(f"[a]acompressor=threshold={thr}dB:ratio={ratio}:attack=4:release=80:"
                        f"makeup={makeup}[ac]")
-        filters.append(f"[ac]loudnorm=I={lufs}:TP={tp}:LRA=11[an]")
+        # 不用 loudnorm：它是整体响度归一化，会按峰值重新分配各层比例，
+        # 把之前调好的人声/音乐增益拉回去（见 docs/pitfalls.md 第 4 条）。
+        # 改成只做峰值限制，保住各层比例。与 mix-batch.py 保持一致。
+        lim = 10 ** (tp / 20)
+        filters.append(f"[ac]alimiter=limit={lim:.4f}:attack=5:release=60:level=disabled[an]")
         out_label = "[an]"
     else:
         out_label = "[a]"
