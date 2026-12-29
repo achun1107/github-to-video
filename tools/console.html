@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>github-to-video 操作台</title>
+<style>
+  :root{
+    --bg:#0E0E11; --panel:#17171C; --panel2:#1E1E25; --line:#2A2A33;
+    --ink:#EDEDEF; --ink2:#A8A8B4; --mute:#6E6E7C;
+    --accent:#E8613C; --green:#5BE06A; --gold:#D9A24B; --blue:#6E8BD8;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex; flex-direction:column;
+  }
+  header{
+    padding:14px 22px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:14px; flex:none;
+  }
+  header h1{font-size:16px; margin:0; font-weight:600; letter-spacing:.5px}
+  header .tag{
+    font-size:11px; color:var(--mute); border:1px solid var(--line);
+    padding:2px 8px; border-radius:20px;
+  }
+  header .spacer{flex:1}
+  header .root{font-size:12px; color:var(--mute); font-family:ui-monospace,Consolas,monospace}
+
+  main{flex:1; display:flex; min-height:0}
+
+  /* 左：输入 */
+  #left{
+    width:390px; flex:none; border-right:1px solid var(--line);
+    padding:22px; overflow-y:auto;
+  }
+  .field{margin-bottom:18px}
+  .field label{
+    display:block; font-size:12px; color:var(--ink2); margin-bottom:7px;
+    letter-spacing:.3px;
+  }
+  .field input, .field select{
+    width:100%; padding:11px 13px; border-radius:9px;
+    background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+    font:13px/1.4 ui-monospace,Consolas,monospace; outline:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .field input:focus, .field select:focus{
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(232,97,60,.12);
+  }
+  .field input::placeholder{color:var(--mute)}
+  .row{display:flex; gap:12px}
+  .row .field{flex:1}
+
+  button.go{
+    width:100%; padding:14px; border:0; border-radius:10px; cursor:pointer;
+    background:var(--accent); color:#fff; font-size:15px; font-weight:600;
+    letter-spacing:1px; transition:filter .15s, transform .05s;
+  }
+  button.go:hover:not(:disabled){filter:brightness(1.12)}
+  button.go:active:not(:disabled){transform:scale(.99)}
+  button.go:disabled{background:var(--panel2); color:var(--mute); cursor:not-allowed}
+
+  .hint{
+    margin-top:12px; font-size:12px; color:var(--mute); line-height:1.7;
+  }
+  .hint code{
+    background:var(--panel2); padding:1px 6px; border-radius:4px;
+    font-family:ui-monospace,Consolas,monospace; font-size:11px;
+  }
+
+  /* 中：任务 */
+  #mid{flex:1; display:flex; flex-direction:column; min-width:0}
+  #midhead{
+    padding:14px 22px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:10px; flex:none;
+  }
+  #midhead h2{font-size:13px; margin:0; color:var(--ink2); font-weight:600}
+  #midhead .live{
+    width:7px; height:7px; border-radius:50%; background:var(--mute);
+  }
+  #midhead .live.on{background:var(--green); box-shadow:0 0 8px var(--green)}
+  #log{
+    flex:1; overflow:auto; padding:16px 22px;
+    font:12px/1.75 ui-monospace,Consolas,"Cascadia Mono",monospace;
+    color:var(--ink2); white-space:pre-wrap; word-break:break-all;
+  }
+  #log .ok{color:var(--green)}
+  #log .err{color:var(--accent)}
+  #log .dim{color:var(--mute)}
+  #log .hl{color:var(--ink)}
+
+  /* 右：预览 */
+  #right{
+    width:430px; flex:none; border-left:1px solid var(--line);
+    display:flex; flex-direction:column; min-height:0;
+  }
+  #right h2{
+    font-size:13px; margin:0; padding:14px 22px; color:var(--ink2);
+    font-weight:600; border-bottom:1px solid var(--line); flex:none;
+  }
+  #preview{flex:1; overflow-y:auto; padding:18px 22px}
+  .frames{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:16px}
+  .frames img{
+    width:100%; aspect-ratio:9/16; object-fit:cover; border-radius:5px; display:block;
+    cursor:zoom-in;
+    border:1px solid var(--line); background:#000;
+    transition:border-color .15s;
+  }
+  .frames img:hover{border-color:var(--accent)}
+  .vwrap{
+    display:flex; justify-content:center; margin-bottom:6px;
+  }
+  video{
+    height:340px; width:auto; max-width:100%; border-radius:10px; background:#000; display:block;
+    border:1px solid var(--line);
+  }
+  video::-webkit-media-controls-panel{background:rgba(20,20,24,.85)}
+  .empty{
+    color:var(--mute); font-size:13px; text-align:center; padding:60px 20px;
+    line-height:1.9;
+  }
+  .spec{
+    margin-top:14px; font-size:12px; color:var(--mute);
+    font-family:ui-monospace,Consolas,monospace; line-height:1.9;
+  }
+  .spec b{color:var(--ink2); font-weight:500}
+  .dl{
+    display:inline-block; margin-top:12px; padding:8px 16px; border-radius:8px;
+    background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+    text-decoration:none; font-size:12px; transition:border-color .15s;
+  }
+  .dl:hover{border-color:var(--accent)}
+
+  /* 历史列表 */
+  #hist{
+    border-top:1px solid var(--line); flex:none; max-height:220px; overflow-y:auto;
+  }
+  #hist .item{
+    padding:11px 22px; border-bottom:1px solid var(--line); cursor:pointer;
+    display:flex; align-items:center; gap:10px; transition:background .12s;
+  }
+  #hist .item:hover{background:var(--panel)}
+  #hist .item .dot{
+    width:6px; height:6px; border-radius:50%; background:var(--mute); flex:none;
+  }
+  #hist .item .dot.done{background:var(--green)}
+  #hist .item .nm{
+    font-size:13px; color:var(--ink); font-family:ui-monospace,Consolas,monospace;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  #hist .item .st{margin-left:auto; font-size:11px; color:var(--mute)}
+
+  /* 灯箱 */
+  #lightbox{
+    position:fixed; inset:0; background:rgba(0,0,0,.92);
+    display:none; align-items:center; justify-content:center; z-index:99; cursor:zoom-out;
+  }
+  #lightbox.on{display:flex}
+  #lightbox img{max-height:94vh; max-width:94vw; border-radius:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>github-to-video</h1>
+  <span class="tag">repo → reel</span>
+  <span class="spacer"></span>
+  <span class="root" id="root"></span>
+</header>
+
+<main>
+  <!-- 左：输入 -->
+  <section id="left">
+    <div class="field">
+      <label>GitHub 仓库地址</label>
+      <input id="repo" type="text" spellcheck="false"
+             placeholder="https://github.com/owner/repo"
+             value="https://github.com/achun1107/github-to-video">
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label>工程名（留空自动取仓名）</label>
+        <input id="name" type="text" spellcheck="false" placeholder="自动">
+      </div>
+      <div class="field" style="max-width:96px">
+        <label>并行</label>
+        <select id="jobs">
+          <option value="2">2 路</option>
+          <option value="4" selected>4 路</option>
+          <option value="6">6 路</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="go" id="go">出 片</button>
+
+    <div class="hint">
+      一条约 <b style="color:var(--ink2)">60–90 秒</b>。产出
+      <code>renders/final.mp4</code>，18 秒 / 1080×1920 / 30fps。<br>
+      截图、配音、混音全自动；已存在的工程会复用素材。
+    </div>
+  </section>
+
+  <!-- 中：日志 -->
+  <section id="mid">
+    <div id="midhead">
+      <span class="live" id="live"></span>
+      <h2 id="midtitle">等待出片</h2>
+    </div>
+    <div id="log"><span class="dim">输入仓库地址，点左侧「出片」开始。</span></div>
+  </section>
+
+  <!-- 右：预览 + 历史 -->
+  <section id="right">
+    <h2>预览</h2>
+    <div id="preview">
+      <div class="empty">
+        出片完成后<br>这里显示抽帧预览和成片
+      </div>
+    </div>
+    <div id="hist"></div>
+  </section>
+</main>
+
+<div id="lightbox"><img id="lbimg" alt=""></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const logEl = $('#log'), previewEl = $('#preview'), histEl = $('#hist');
+const liveEl = $('#live'), midTitle = $('#midtitle');
+let curJob = null, pollTimer = null, lastLen = 0;
+
+/* ---------- 日志渲染 ---------- */
+function esc(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function renderLog(job, reset){
+  if (reset){ logEl.innerHTML = ''; lastLen = 0; }
+  const lines = job.log || [];
+  if (lines.length <= lastLen && !reset) return;
+  const fresh = reset ? lines : lines.slice(lastLen);
+  const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 60;
+  const html = fresh.map(l => {
+    let cls = '';
+    if (/✓|done|完成|OK=/.test(l)) cls = 'ok';
+    else if (/错误|Error|FAIL|失败/.test(l)) cls = 'err';
+    else if (/^(\$|python|node|ffmpeg)/.test(l.trim())) cls = 'hl';
+    else if (/^\s+\d+\/\d+/.test(l)) cls = 'dim';
+    return `<div class="${cls}">${esc(l)}</div>`;
+  }).join('');
+  logEl.insertAdjacentHTML('beforeend', html);
+  lastLen = lines.length;
+  if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+}
+
+/* ---------- 状态轮询 ---------- */
+async function tick(){
+  try{
+    const r = await fetch('/api/jobs');
+    const jobs = await r.json();
+    if (jobs.length){
+      const j = jobs.find(x => x.id === curJob) || jobs[0];
+      if (j.id !== curJob){ curJob = j.id; renderLog(j, true); }
+      else renderLog(j);
+
+      liveEl.classList.toggle('on', j.status === 'running' || j.status === 'queued');
+      const map = {queued:'排队中', running:'出片中…', done:'已完成', failed:'失败'};
+      midTitle.textContent = `${map[j.status] || j.status} · ${shortRepo(j.repo)}`;
+      $('#go').disabled = (j.status === 'running' || j.status === 'queued');
+
+      if (j.status === 'done') showResult(j);
+      else if (j.status === 'failed') showError(j);
+    }
+    await loadHist();
+  }catch(e){ /* 服务没起 */ }
+}
+
+function shortRepo(u){
+  const m = String(u).match(/github\.com\/([^\/]+\/[^\/]+)/);
+  return m ? m[1].replace(/\.git$/,'') : u;
+}
+
+/* ---------- 结果展示 ---------- */
+function fmtSpec(p){
+  if (!p || !p.streams) return '';
+  const v = p.streams.find(s => s.codec_type === 'video');
+  const a = p.streams.find(s => s.codec_type === 'audio');
+  const dur = p.format && p.format.duration ? Number(p.format.duration).toFixed(1) : '?';
+  const sz = p.format && p.format.size ? (p.format.size/1048576).toFixed(1) : '?';
+  return `<b>${v?v.width+'×'+v.height:'?'}</b> · <b>${v?v.r_frame_rate:'?'}fps</b> · <b>${dur}s</b> · <b>${sz}MB</b>`
+       + (a ? ` · ${a.codec_name} ${a.sample_rate? (a.sample_rate/1000)+'k':''}` : '');
+}
+
+function showResult(j){
+  const frames = (j.frames||[]).map(f =>
+    `<img src="/api/frame?p=${encodeURIComponent(f)}" data-full="/api/frame?p=${encodeURIComponent(f)}" alt="">`
+  ).join('');
+  previewEl.innerHTML = `
+    <div class="frames">${frames}</div>
+    <div class="vwrap"><video src="/api/video?p=${encodeURIComponent(j.final)}" controls loop playsinline preload="auto"></video></div>
+    <div class="spec">${fmtSpec(j.probe)}</div>
+    <a class="dl" href="/api/video?p=${encodeURIComponent(j.final)}" download>下载成片</a>
+  `;
+  // 只给 metadata 时 Chrome 不会解码首帧，表现为黑屏。主动 seek 触发首帧解码。
+  const v = previewEl.querySelector('video');
+  if (v) {
+    v.load();
+    const kick = () => { try { v.currentTime = 0.1; } catch(e){} };
+    if (v.readyState >= 1) kick();
+    else v.addEventListener('loadedmetadata', kick, { once:true });
+  }
+  previewEl.querySelectorAll('.frames img').forEach(im =>
+    im.onclick = () => { $('#lbimg').src = im.dataset.full; $('#lightbox').classList.add('on'); });
+}
+
+function showError(j){
+  previewEl.innerHTML = `<div class="empty" style="color:var(--accent)">
+    出片失败<br><span style="font-size:12px">${esc(j.error||'')}</span><br>
+    <span style="font-size:12px;color:var(--mute)">看中间日志定位原因</span>
+  </div>`;
+}
+
+/* ---------- 历史工程 ---------- */
+async function loadHist(){
+  const r = await fetch('/api/projects');
+  const {projects, root} = await r.json();
+  if (root) $('#root').textContent = root;
+  histEl.innerHTML = projects.slice(0, 30).map((p, i) => `
+    <div class="item" data-i="${i}">
+      <span class="dot ${p.done?'done':''}"></span>
+      <span class="nm">${esc(p.name)}</span>
+      <span class="st">${p.done?'已出片':'未完成'}</span>
+    </div>`).join('');
+  histEl.querySelectorAll('.item').forEach(el => el.onclick = () => {
+    const p = projects[Number(el.dataset.i)];
+    if (!p) return;
+    $('#repo').value = '';
+    $('#name').value = p.name;
+    const f = p.final;
+    if (f){
+      const fr = (p.frames||[]).map(fp =>
+        `<img src="/api/frame?p=${encodeURIComponent(fp)}" data-full="/api/frame?p=${encodeURIComponent(fp)}" onerror="this.style.display='none'" alt="">`
+      ).join('');
+      previewEl.innerHTML = `
+        <div class="frames">${fr}</div>
+        <div class="vwrap"><video src="/api/video?p=${encodeURIComponent(f)}" controls loop playsinline preload="auto"></video></div>
+        <div class="spec" style="margin-top:12px">${esc(p.path)}</div>
+        <a class="dl" href="/api/video?p=${encodeURIComponent(f)}" download>下载成片</a>`;
+      const v = previewEl.querySelector('video');
+      const kick = () => { try { v.currentTime = 0.1; } catch(e){} };
+      if (v) {
+        v.load();
+        if (v.readyState >= 1) kick();
+        else v.addEventListener('loadedmetadata', kick, { once:true });
+      }
+      previewEl.querySelectorAll('.frames img').forEach(im =>
+        im.onclick = () => { $('#lbimg').src = im.dataset.full; $('#lightbox').classList.add('on'); });
+    }
+  });
+}
+
+/* ---------- 启动 ---------- */
+$('#go').onclick = async () => {
+  const repo = $('#repo').value.trim();
+  if (!repo) return;
+  $('#go').disabled = true;
+  $('#go').textContent = '出片中…';
+  logEl.innerHTML = '';
+  lastLen = 0;
+  try{
+    const r = await fetch('/api/run', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({repo, name: $('#name').value.trim(), jobs: $('#jobs').value})
+    });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    curJob = j.id;
+  }catch(e){
+    logEl.innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  }
+  $('#go').textContent = '出 片';
+  $('#go').disabled = false;
+};
+
+$('#repo').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+$('#lightbox').onclick = () => $('#lightbox').classList.remove('on');
+document.onkeydown = e => { if (e.key === 'Escape') $('#lightbox').classList.remove('on'); };
+
+loadHist();
+pollTimer = setInterval(tick, 1200);
+</script>
+</body>
+</html>
