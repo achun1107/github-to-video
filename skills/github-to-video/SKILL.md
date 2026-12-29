@@ -1,4 +1,4 @@
----
+﻿---
 name: github-to-video
 description: |
   把一个 GitHub 仓库变成一支能发的竖屏知识短片（标题、文案、话题一起出）。
@@ -40,22 +40,26 @@ metadata:
 ## 二、最快跑通一条（5 分钟）
 
 ```bash
-# 0. 装依赖
+# 0. 装依赖 + 字体（fonts 43MB，仓库不带，SIL OFL 授权）
 python -m pip install playwright pillow numpy scipy pyyaml edge-tts
 python -m playwright install chromium
+python engine/get_fonts.py
 
-# 1. 拉仓库
-git clone --depth 1 https://github.com/<owner>/<repo> _repos/<repo>
-
-# 2. 抽内容 + 截仓库页
-python tools/extract-content.mjs _repos/<repo> -o content.json
-python tools/shot-github.py https://github.com/<owner>/<repo> -o assets/repo.png
-
-# 3. 一键出片
+# 1. 一键出片（自动：浅克隆 → 抽内容 → recipe.js → film.js → 渲染 → 配乐 → 混音）
 node tools/make-video.mjs --repo https://github.com/<owner>/<repo> --out . --jobs 4
+
+# 2. 可选：解说配音（edge-tts，自动校准 17s）后重新混音
+python tools/batch-tts3.py --proj .
+python tools/mix.py . --lufs -14 --bg 0.16
 ```
 
-> 字体：`engine/fonts/` 需要 43MB 中文字体，仓库不带，首次运行 `python engine/get_fonts.py` 自动下载。
+要点：
+- `make-video.mjs` 里 `recipe.mjs` 会在工程缺 `recipe.json` 时回落仓库根默认版式；
+  `film.js` 缺失或未 `--keep-film` 时按 18s 模板（`tools/film-batch.js`）重新生成，
+  Star / Fork / 上线日期 / 话题取自 GitHub API（代理不通时自动退 curl 直连，仍失败则用占位值）。
+- `extract-content.mjs` 用 **node** 跑（不是 python）；目前只认 VitePress 风格
+  `index.md` frontmatter（`hero:` / `features:`），普通仓库抽出的 headline 为空也能出片。
+- 手改过 `film.js` 的，重跑时加 `--keep-film`，否则会被模板覆盖。
 
 ---
 
@@ -73,7 +77,7 @@ python tools/batch-all.py --limit 100
 | 2 | `batch-build.py` | 建工程（content + film.js + 文案骨架） |
 | 3 | `batch-deps.py` | 补 engine / recipe / assets / BGM |
 | 4 | `batch-shot.py` | 截 GitHub 仓库页（Playwright） |
-| 5 | `batch-tts2.py` | 合成配音（edge-tts） |
+| 5 | `batch-tts3.py` | 合成配音（edge-tts，自动校准 17s） |
 | 6 | `batch-render.py` | 渲染 + 混音 |
 | 7 | `batch-copy.py` | 生成发布包（标题/正文/话题/封面） |
 | 8 | `make-gallery.py` | 总览页 + 验收报告 |

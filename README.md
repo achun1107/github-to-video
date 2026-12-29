@@ -33,14 +33,34 @@
 pip install playwright pillow numpy scipy pyyaml edge-tts
 python -m playwright install chromium
 
-git clone --depth 1 https://github.com/owner/repo _repos/repo
-python tools/extract-content.mjs _repos/repo -o content.json
-python tools/shot-github.py https://github.com/owner/repo -o assets/repo.png
-
 node tools/make-video.mjs --repo https://github.com/owner/repo --out . --jobs 4
 ```
 
-产出的 `renders/final.mp4` 就是成片。
+`make-video.mjs` 一条命令做完全部：浅克隆仓库 → `extract-content.mjs` 抽内容 →
+`recipe.mjs` 出版式（工程里没有 `recipe.json` 时自动回落仓库根默认值）→
+没有 `film.js` 就按 18 秒批量模板生成一份（Star/Fork/上线日期取自 GitHub API）→
+渲染 → 配乐 → 混音。产出的 `renders/final.mp4` 就是成片。
+
+想分步跑的话：
+
+```bash
+git clone --depth 1 https://github.com/owner/repo _repos/repo
+node tools/extract-content.mjs _repos/repo -o content.json   # 注意用 node，不是 python
+python tools/shot-github.py https://github.com/owner/repo -o assets/repo.png
+node tools/recipe.mjs .        # recipe.json → recipe.js
+python engine/render.py . --jobs 4
+```
+
+加解说配音（可选，需要能访问微软 edge-tts 服务）：
+
+```bash
+python tools/batch-tts3.py --proj .   # 生成 audio/vo1.mp3（自动校准到 17s）
+python tools/mix.py . --lufs -14 --bg 0.16   # 带 vo 重新混音 → renders/final.mp4
+```
+
+> `extract-content.mjs` 是纯规则解析，目前只认 VitePress 风格的 `index.md`
+> frontmatter（`hero:` / `features:` 缩进结构）。普通 GitHub 仓库抽不出
+> headline 时画面仍能出，只是说明条内容会比较素；通用抽取在路线图里。
 
 ---
 

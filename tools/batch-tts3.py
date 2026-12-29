@@ -18,6 +18,29 @@ TARGET = 17.0          # 目标时长（片子 18s，留 1s 余量）
 ACCEPT = (15.5, 18.2)
 
 
+def human(n):
+    if n >= 10000:
+        return f'{n / 10000:.1f}w'
+    if n >= 1000:
+        return f'{n / 1000:.1f}k'
+    return str(n)
+
+
+def d_from_proj(proj):
+    """单工程模式：读 make-video.mjs 落的 meta.json（缺则回落 content.json）"""
+    mp = proj / 'meta.json'
+    if mp.exists():
+        m = json.loads(mp.read_text(encoding='utf-8'))
+        return {
+            'starHuman': human(m.get('stars', 0)), 'forkHuman': human(m.get('forks', 0)),
+            'created': m.get('created', ''), 'lang': m.get('lang', ''),
+            'name': m.get('name', proj.name), 'topics': m.get('topics', []),
+        }, m.get('hook', ['开源界最狠的那一个来了', '上线一个月就冲到前面这个数'])
+    d = json.loads((proj / 'content.json').read_text(encoding='utf-8'))
+    return ({'starHuman': '-', 'forkHuman': '-', 'created': '', 'lang': '',
+             'name': d.get('name', proj.name), 'topics': []}), ['开源界最狠的那一个来了', '']
+
+
 def script_for(d, hook, sub):
     star = d['starHuman'].replace('w', ' 万').replace('k', ' 千')
     name = d['name'].replace('-', ' ')
@@ -76,7 +99,33 @@ def do(it):
         return it['repo'], 0, f'FAIL:{type(e).__name__}', ''
 
 
+def synth_one(proj):
+    d, hook = d_from_proj(proj)
+    text = script_for(d, hook[0], hook[1])
+    mp3, srt = proj / 'audio/vo1.mp3', proj / 'audio/vo1.srt'
+    mp3.parent.mkdir(exist_ok=True)
+    rate = '+30%'
+    synth(text, mp3, srt, rate)
+    dur = adur(mp3)
+    if dur > ACCEPT[1]:
+        delta = int((dur / TARGET - 1) * 100) + 2
+        rate = f'+{min(60, 30 + delta)}%'
+        synth(text, mp3, srt, rate)
+        dur = adur(mp3)
+    elif dur < ACCEPT[0]:
+        rate = '+18%'
+        synth(text, mp3, srt, rate)
+        dur = adur(mp3)
+    return len(text), round(dur, 2), rate
+
+
 def main():
+    if '--proj' in sys.argv:
+        n, dur, rate = synth_one(Path(sys.argv[sys.argv.index('--proj') + 1]).resolve())
+        print(f'配音完成：{n} 字 {dur}s（{rate}）→ audio/vo1.mp3')
+        if not (ACCEPT[0] <= dur <= ACCEPT[1]):
+            print(f'  ⚠️ 时长超出 {ACCEPT}，检查文案长度')
+        return
     limit = int(sys.argv[sys.argv.index('--limit') + 1]) if '--limit' in sys.argv else 100
     workers = int(sys.argv[sys.argv.index('--workers') + 1]) if '--workers' in sys.argv else 4
     idx = json.loads((ROOT / 'index.json').read_text(encoding='utf-8'))[:limit]

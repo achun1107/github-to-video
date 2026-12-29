@@ -18,7 +18,7 @@
  * 改 film.js 即可——本脚本只保证「数据 + 流水线」自动。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, basename, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -71,13 +71,130 @@ writeFileSync(join(outDir, 'content.js'),
 console.log(`content.js → ${join(outDir, 'content.js')}`);
 console.log(`  站点 ${content.name} / 标题 ${content.headline} / 目录 ${content.chapters.length} 条`);
 
-if (noRender) { console.log('\n--no-render：内容已更新，渲染跳过。'); process.exit(0); }
-
-/* 2.5 · 版式参数：recipe.json → recipe.js（cangjie 蒸馏出的参考片常量） */
+/* 2.5 · 版式参数：recipe.json → recipe.js（cangjie 蒸馏出的参考片常量）
+ *      recipe.mjs 自己会兜底：工程缺 recipe.json 就回落仓库根 / 内置默认值 */
 run(process.execPath, [join(HERE, 'recipe.mjs'), outDir]);
 
-/* 3 · 渲染画面（并行失败自动回落串行：多开 Chrome 在机器压力大时会挂） */
+/* 2.6 · film.js：单条路径没有就按 18s 批量模板（film-batch.js）生成一份。
+ *      数据优先取 GitHub API（stars / forks / created / topics），本地目录则回落 content.json。
+ *      另外把引擎（vk.js / 字体）挂进工程：junction 软链，Windows 不需要管理员权限。 */
+copyFileSync(join(ROOT, 'index.html'), join(outDir, 'index.html'));
+if (outDir !== ROOT && !existsSync(join(outDir, 'engine'))) {
+  try { symlinkSync(join(ROOT, 'engine'), join(outDir, 'engine'), 'junction'); }
+  catch { copySyncDir(join(ROOT, 'engine'), join(outDir, 'engine')); }
+}
+mkdirSync(join(outDir, 'assets'), { recursive: true });
+if (!existsSync(join(outDir, 'assets/repo.png')) && existsSync(join(ROOT, 'assets/repo.png'))) {
+  copyFileSync(join(ROOT, 'assets/repo.png'), join(outDir, 'assets/repo.png'));
+}
+/* film.js 默认每次按最新 meta 重新生成（手改过的用 --keep-film 保留） */
+if (!existsSync(join(outDir, 'film.js')) || !has('--keep-film')) {
+  const meta = await repoMeta(repoArg, content);
+  meta.hook = pickHook(meta);
+  writeFileSync(join(outDir, 'film.js'), buildFilm(meta), 'utf8');
+  writeFileSync(join(outDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+  console.log(`film.js（18s 模板）→ ${join(outDir, 'film.js')}`);
+}
+
+if (noRender) { console.log('\n--no-render：内容/recipe/film 已更新，渲染跳过。'); process.exit(0); }
+
+async function ghApi(full) {
+  /* fetch 走系统代理；代理挂了（很常见）就退 curl 直连 */
+  try {
+    const r = await fetch(`https://api.github.com/repos/${full}`, { headers: { 'User-Agent': 'github-to-video' } });
+    if (r.ok) return await r.json();
+    console.warn(`GitHub API ${r.status}，数字卡用占位值继续`);
+    return null;
+  } catch { /* 落到 curl */ }
+  try {
+    const out = execFileSync('curl.exe', ['-sS', '--noproxy', '*', '--ssl-no-revoke', '--max-time', '30',
+      '-H', 'User-Agent: github-to-video', `https://api.github.com/repos/${full}`],
+      { encoding: 'utf8', timeout: 40000, windowsHide: true });
+    return JSON.parse(out);
+  } catch (e) {
+    console.warn('GitHub API 请求失败（fetch + curl 都不通），数字卡用占位值继续：', String(e.message).split('\n')[0]);
+    return null;
+  }
+}
+
+async function repoMeta(repoArg, content) {
+  const m = {
+    url: content.repo || '', owner: '', name: content.namePlain || content.name || 'repo',
+    stars: 0, forks: 0, created: '', pushed: '', lang: '', desc: content.headline || content.tagline || '', topics: [],
+  };
+  if (/^https?:\/\/github\.com\//.test(repoArg)) {
+    const full = repoArg.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    [m.owner, m.name] = full.split('/');
+    m.url = `https://github.com/${full}`;
+    try {
+      const j = await ghApi(full);
+      if (j) {
+        m.stars = j.stargazers_count || 0; m.forks = j.forks_count || 0;
+        m.created = (j.created_at || '').slice(0, 10); m.pushed = (j.pushed_at || '').slice(0, 10);
+        m.lang = j.language || ''; m.desc = clean(j.description || '', 90);
+        m.topics = (j.topics || []).slice(0, 6); m.url = j.html_url || m.url;
+      }
+    } catch (e) { console.warn('GitHub API 解析失败，数字卡用占位值继续：', e.message); }
+  } else {
+    const parts = String(content.repo || m.name).split('/');
+    if (parts.length === 2) { m.owner = parts[0]; m.name = parts[1]; }
+  }
+  if (!m.created) m.created = m.pushed || new Date().toISOString().slice(0, 10);
+  if (!m.pushed) m.pushed = m.created;
+  return m;
+}
+
+function clean(s, n) {
+  return String(s || '').replace(/^[\s\p{P}\p{S}]*/u, '').replace(/[\r\n]+/g, ' ').trim().slice(0, n);
+}
+function copySyncDir(src, dst) {
+  cpSync(src, dst, { recursive: true });
+}
+function human(n) {
+  if (n >= 10000) return (n / 10000).toFixed(1) + 'w';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(n);
+}
+function pickHook(m) {
+  const topics = m.topics.join(' ').toLowerCase();
+  if (/(ai|llm|agent|gpt)/.test(topics)) return ['AI 界最疯的那个项目来了', '上线一个月就冲到前面这个数'];
+  if (/(cli|tool|terminal)/.test(topics)) return ['命令行界最好用的那个来了', '装一次，一辈子省事'];
+  if (/(web|frontend|ui|design)/.test(topics)) return ['前端界最会做界面的那个来了', '上手就能抄的界面库'];
+  if (/(android|ios|mobile)/.test(topics)) return ['手机界最省的优化工具来了', '一台旧手机直接复活'];
+  const domain = { Python: '脚本', TypeScript: '前端', JavaScript: '前端', Rust: '系统', C: '底层', 'C++': '底层', Swift: 'iOS', Kotlin: '安卓', Go: '后端' }[m.lang] || '开源';
+  return [`${domain}界最狠的那一个来了`, '上线一个月就冲到前面这个数'];
+}
+function jsq(text) {
+  return String(text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+}
+function buildFilm(m) {
+  const [hook, sub] = pickHook(m);
+  const tmpl = readFileSync(join(HERE, 'film-batch.js'), 'utf8');
+  return tmpl
+    .replace('__HOOK__', jsq(hook))
+    .replace('__SUB__', jsq(sub))
+    .replace('__STAR__', human(m.stars))
+    .replace('__FORKS__', human(m.forks))
+    .replace('__NAME__', jsq(m.name))
+    .replace('__OWNER__', jsq(m.owner))
+    .replace('__LANG__', jsq(m.lang || 'Multi'))
+    .replace('__CREATED__', m.created)
+    .replace('__DESC__', jsq(m.desc))
+    .replace('__TOPICS__', JSON.stringify(m.topics))
+    .replace('__DAYS__', '0');
+}
+
 const PY = process.env.PYTHON || 'python';
+
+/* 2.7 · 字体兜底：engine/fonts 缺文件会卡死 READY，先 --check 不齐就调 get_fonts.py 下载 */
+try {
+  run(PY, [join(ROOT, 'engine/get_fonts.py'), '--check'], { cwd: ROOT });
+} catch {
+  console.log('字体不全，下载 engine/fonts/（约 40MB，SIL OFL 授权）…');
+  run(PY, [join(ROOT, 'engine/get_fonts.py')], { cwd: ROOT });
+}
+
+/* 3 · 渲染画面（并行失败自动回落串行：多开 Chrome 在机器压力大时会挂） */
 try {
   run(PY, [join(outDir, 'engine/render.py'), outDir, '--jobs', jobs]);
 } catch (e) {
