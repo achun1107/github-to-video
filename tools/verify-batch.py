@@ -6,12 +6,21 @@
 import json
 import random
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 
 SRC = Path(__file__).resolve().parent.parent
 ROOT = SRC.parent / 'video-batch'
+
+
+def resolve_targets():
+    if '--proj' in sys.argv:
+        i = sys.argv.index('--proj')
+        p = Path(sys.argv[i + 1]).resolve()
+        return [{'repo': p.name, 'dir': str(p), 'i': 0}], p.parent
+    return json.loads((ROOT / 'index.json').read_text(encoding='utf-8')), ROOT
 
 
 def probe(f):
@@ -32,10 +41,10 @@ def rms(f, a, b):
 
 
 def main():
-    idx = json.loads((ROOT / 'index.json').read_text(encoding='utf-8'))
+    idx, base = resolve_targets()
     rows, bad = [], []
     for it in idx:
-        proj = ROOT / it['dir']
+        proj = Path(it['dir']) if Path(it['dir']).is_absolute() else base / it['dir']
         fin = proj / 'renders/final.mp4'
         rec = {'repo': it['repo'], 'dir': it['dir']}
         if not fin.exists():
@@ -53,9 +62,11 @@ def main():
         rec['audio'] = bool(a)
         rec['has_shot'] = (proj / 'assets/repo.png').exists()
         rec['has_vo'] = (proj / 'audio/vo1.mp3').exists()
-        rec['copy'] = (SRC / 'out/发布包' / f'{it["i"]+1:03d}-{it["dir"]}.md').exists()
-        ok = (rec['dur'] == 18.0 and rec['wh'] == '1080x1920' and rec['fps'] == '30/1'
-              and rec['audio'] and rec['has_shot'] and rec['has_vo'] and rec['copy'])
+        copy_md = proj / f'copy.md'
+        rec['copy'] = copy_md.exists() or (SRC / 'out/发布包' / f'{it["i"]+1:03d}-{Path(it["dir"]).name}.md').exists()
+        core = (rec['dur'] == 18.0 and rec['wh'] == '1080x1920' and rec['fps'] == '30/1'
+                and rec['audio'] and rec['has_shot'])
+        ok = core if '--proj' in sys.argv else (core and rec['has_vo'] and rec['copy'])
         rec['status'] = 'OK' if ok else 'CHECK'
         if not ok:
             bad.append(rec)
@@ -66,7 +77,7 @@ def main():
     sample = random.sample([r for r in rows if r.get('status') == 'OK'], min(10, len([r for r in rows if r.get('status') == 'OK'])))
     lv = []
     for r in sample:
-        f = ROOT / r['dir'] / 'renders/final.mp4'
+        f = Path(r['dir']) / 'renders/final.mp4' if Path(r['dir']).is_absolute() else ROOT / r['dir'] / 'renders/final.mp4'
         lv.append((r['dir'][:26], rms(f, 2, 4), rms(f, 0, 0.5)))
 
     total_mb = sum(r.get('size_mb', 0) for r in rows)

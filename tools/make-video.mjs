@@ -39,6 +39,7 @@ if (!repoArg) {
 const outDir = resolve(arg('--out', ROOT));
 const jobs = arg('--jobs', '3');
 const noRender = has('--no-render');
+const PY = process.env.PYTHON || 'python';
 
 const run = (cmd, args, opts = {}) => {
   console.log(`\n$ ${cmd} ${args.join(' ')}`);
@@ -66,6 +67,8 @@ if (/^https?:\/\//.test(repoArg) || repoArg.startsWith('git@')) {
 run(process.execPath, [join(HERE, 'extract-content.mjs'), repoDir, '-o', join(outDir, 'content.json')]);
 
 const content = JSON.parse(readFileSync(join(outDir, 'content.json'), 'utf8'));
+const meta = await repoMeta(repoArg, content);
+meta.hook = pickHook(meta);
 writeFileSync(join(outDir, 'content.js'),
   'window.CONTENT = ' + JSON.stringify(content, null, 2) + ';\n', 'utf8');
 console.log(`content.js → ${join(outDir, 'content.js')}`);
@@ -89,11 +92,14 @@ if (!existsSync(join(outDir, 'assets/repo.png')) && existsSync(join(ROOT, 'asset
 }
 /* film.js 默认每次按最新 meta 重新生成（手改过的用 --keep-film 保留） */
 if (!existsSync(join(outDir, 'film.js')) || !has('--keep-film')) {
-  const meta = await repoMeta(repoArg, content);
-  meta.hook = pickHook(meta);
   writeFileSync(join(outDir, 'film.js'), buildFilm(meta), 'utf8');
   writeFileSync(join(outDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
   console.log(`film.js（18s 模板）→ ${join(outDir, 'film.js')}`);
+}
+
+/* 2.65 · 仓库页截图：真实 GitHub 页是证据卡的核心素材，缺了直接中止 */
+if (!existsSync(join(outDir, 'assets/repo.png'))) {
+  run(PY, [join(HERE, 'shot-github.py'), meta.url, '-o', join(outDir, 'assets/repo.png')]);
 }
 
 if (noRender) { console.log('\n--no-render：内容/recipe/film 已更新，渲染跳过。'); process.exit(0); }
@@ -183,8 +189,6 @@ function buildFilm(m) {
     .replace('__TOPICS__', JSON.stringify(m.topics))
     .replace('__DAYS__', '0');
 }
-
-const PY = process.env.PYTHON || 'python';
 
 /* 2.7 · 字体兜底：engine/fonts 缺文件会卡死 READY，先 --check 不齐就调 get_fonts.py 下载 */
 try {

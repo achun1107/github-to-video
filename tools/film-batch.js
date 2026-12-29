@@ -22,6 +22,14 @@ const OWNER = '__OWNER__';
 const LANG = '__LANG__';
 const CREATED = '__CREATED__';
 const TAGLINE = '__DESC__';
+const AGE_TEXT = (() => {
+  const created = new Date(CREATED);
+  if (Number.isNaN(created.getTime())) return '已上线';
+  const days = Math.max(0, Math.round((Date.now() - created.getTime()) / 86400000));
+  if (days < 30) return '上线才 ' + days + ' 天';
+  if (days < 365) return '上线 ' + Math.round(days / 30) + ' 个月';
+  return '上线 ' + Math.round(days / 365) + ' 年';
+})();
 
 const C = {
   bg: RBG.color || '#0D0D0D',
@@ -39,7 +47,7 @@ const C = {
 };
 
 const DUR = 18.0;
-const T = { head: 0.15, c1: 1.15, c2: 4.05, c3: 8.30, c4: 12.60, c5: 16.6, outro: 16.8 };
+const T = { head: 0.15, c1: 1.15, c2: 4.05, c3: 8.30, c4: 12.60, c5: 16.4, outro: 16.8 };
 
 /* 说明条 = 解说原句（由 vo1.srt 注入 window.VO_SUBS）
  * 绝不另写一套文案，否则画面上显示的和观众听到的是两套话。 */
@@ -259,11 +267,10 @@ function card1(fr, lt) {
   if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, (RCARD.r || 44) - 2); else ctx.rect(bx, by, bw, bh);
   ctx.clip();
   ctx.globalAlpha *= a0;
-  if (REPO_IMG.complete && REPO_IMG.naturalWidth) {
-    ctx.drawImage(REPO_IMG, ix, by, drawW, ih);
-  } else {
-    ctx.fillStyle = '#EDE6D6'; ctx.fillRect(bx, by, bw, bh);
+  if (!REPO_IMG.complete || !REPO_IMG.naturalWidth) {
+    throw new Error('截图缺失：assets/repo.png 不存在或未加载，请先运行 tools/shot-github.py');
   }
+  ctx.drawImage(REPO_IMG, ix, by, drawW, ih);
   const g = ctx.createLinearGradient(0, by + ih - 160, 0, by + ih);
   g.addColorStop(0, 'rgba(244,238,224,0)');
   g.addColorStop(1, 'rgba(244,238,224,0.98)');
@@ -367,7 +374,7 @@ function card3(fr, lt) {
 
 function card4(fr, lt) {
   cardBox(fr, 1);
-  fr.text('上线才一个月', W / 2, 610, { font: 'sans', size: 46, color: C.ink, a: ss(lt, -0.06, 0.18) });
+  fr.text(AGE_TEXT, W / 2, 610, { font: 'sans', size: 46, color: C.ink, a: ss(lt, -0.06, 0.18) });
   fr.text('从 0 到 ' + STARS + ' Star 的速度', W / 2, 666, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.0, 0.22) });
 
   const ka = ss(lt, -0.06, 0.38);
@@ -408,7 +415,7 @@ function card6(fr, lt) {
   fr.text('为什么值得看', W / 2, 610, { font: 'sans', size: 46, color: C.ink, a: ss(lt, -0.06, 0.18) });
 
   const pts = [
-    ['1', STARS + ' Star · ' + FORKS + ' Fork', '一个月内攒出来的热度'],
+    ['1', STARS + ' Star · ' + FORKS + ' Fork', AGE_TEXT + '攒出来的热度'],
     ['2', 'MIT 许可 · 全开源', '复制、改造、商用都行'],
     ['3', LANG + ' 单一语言栈', '看得懂，改得动'],
   ];
@@ -444,16 +451,16 @@ function card7(fr, lt) {
 /* 结论卡：长镜 */
 function card8(fr, lt) {
   cardBox(fr, 1);
-  fr.text(HOOK, W / 2, 640, { font: 'sans', size: 56, color: C.ink, a: ss(lt, -0.06, 0.2) });
-  fr.line(300, 760, 780, 760, { w: 2, color: C.line, a: ss(lt, 0.06, 0.3) });
+  fr.text('值得点进去看看', W / 2, 640, { font: 'sans', size: 56, color: C.ink, a: ss(lt, -0.06, 0.2) });
+  fr.line(300, 750, 780, 750, { w: 2, color: C.line, a: ss(lt, 0.06, 0.3) });
 
   const lines = [[STARS + ' ★', C.stroke], [LANG || 'Multi', C.green], [CREATED.slice(0, 7) + ' 上线', C.gold]];
   lines.forEach((l, i) => {
     const a = ss(lt, 0.1 + i * 0.1, 0.36 + i * 0.1);
-    fr.text(l[0], W / 2, 850 + i * 108, { font: 'sans', size: 78, color: l[1], a });
+    fr.text(l[0], W / 2, 830 + i * 96, { font: 'sans', size: 78, color: l[1], a });
   });
-  fr.text(CT.repo || (OWNER + '/' + REPO_NAME), W / 2, 1200, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
-  fr.text('MIT · 开源 · 可商用', W / 2, 1268, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
+  fr.text(CT.repo || (OWNER + '/' + REPO_NAME), W / 2, 1150, { font: 'mono', size: 30, color: C.ink2, a: ss(lt, 0.42, 0.64) });
+  fr.text('MIT · 开源 · 可商用', W / 2, 1215, { font: 'sans', size: 26, color: C.mute, a: ss(lt, 0.5, 0.72) });
 }
 
 const CUES = [

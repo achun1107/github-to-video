@@ -5,6 +5,7 @@
 """
 import json
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,6 +16,14 @@ ROOT = SRC.parent / 'video-batch'
 THRESH = -30.0
 
 
+def resolve_targets():
+    if '--proj' in sys.argv:
+        i = sys.argv.index('--proj')
+        p = Path(sys.argv[i + 1]).resolve()
+        return [{'repo': p.name, 'dir': str(p)}]
+    return json.loads((ROOT / 'index.json').read_text(encoding='utf-8'))
+
+
 def seg_rms(f, a, b):
     p = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(a), '-to', str(b), '-i', str(f),
                         '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'], capture_output=True)
@@ -23,7 +32,7 @@ def seg_rms(f, a, b):
 
 
 def check(it):
-    f = ROOT / it['dir'] / 'renders' / 'final.mp4'
+    f = Path(it['dir']) / 'renders' / 'final.mp4' if Path(it['dir']).is_absolute() else ROOT / it['dir'] / 'renders' / 'final.mp4'
     if not f.exists():
         return it['repo'], 'MISSING', []
     segs = [seg_rms(f, a, a + 2) for a in range(0, 18, 2)]
