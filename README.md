@@ -56,7 +56,13 @@ python engine/render.py . --jobs 4
 ```bash
 python tools/batch-tts3.py --proj .   # 生成 audio/vo1.mp3（自动校准到 17s）
 python tools/mix.py . --lufs -14 --bg 0.16   # 带 vo 重新混音 → renders/final.mp4
+python tools/mix.py . --blank --lufs -14 --bg 0.16   # 只留人声+音效 → renders/final-blank.mp4
+python tools/publish-kit.py --proj .        # publish/cover.jpg + publish/copy.txt
 ```
+
+`publish-kit.py` 输出刻意保持三行：标题（≤24 个中文视觉宽度，含话题标签和完整仓库名）、
+正文（是什么/解决什么/为什么现在值得看）、话题（固定不超过 5 个）。标题不塞钩子，
+是因为钩子已经由封面大字承担；完整仓库名保留在标题里，平台搜索更容易命中。
 
 > `extract-content.mjs` 是纯规则解析，目前只认 VitePress 风格的 `index.md`
 > frontmatter（`hero:` / `features:` 缩进结构）。普通 GitHub 仓库抽不出

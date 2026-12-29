@@ -27,6 +27,7 @@ WORK = Path.home() / "gtv-jobs"
 
 JOBS = {}          # id -> {status, log, ...}
 LOCK = threading.Lock()
+BATCH = {"items": [], "pending": [], "thread": None}
 
 
 def opt(name, default):
@@ -178,6 +179,234 @@ def find_projects():
             "frames": frames,
         })
     return items
+
+
+class BatchJob:
+    """批量模式里的单条任务。状态只放在任务对象里，HTTP 线程只读写快照。"""
+    READ_TIMEOUT = 180
+    TOTAL_TIMEOUT = 900
+
+    def __init__(self, repo, out, jobs, note=""):
+        self.id = uuid.uuid4().hex[:12]
+        self.repo = repo
+        self.out = str(out)
+        self.jobs = str(jobs)
+        self.note = note
+        self.status = "queued"
+        self.progress = "排队中"
+        self.log = []
+        self.started = time.time()
+        self.ended = None
+        self.final = None
+        self.frames = []
+        self.error = None
+        self.proc = None
+
+    def run(self):
+        self.status = "running"
+        self.progress = "正在生成"
+        try:
+            self._exec()
+        except Exception as exc:
+            self.status = "failed"
+            self.error = str(exc)
+            self.progress = "失败"
+            self._say(f"[错误] {exc}")
+        finally:
+            self.ended = time.time()
+            if self.status == "running":
+                self.status = "failed"
+                self.error = self.error or "未知失败"
+
+    def cancel_if_queued(self):
+        if self.status != "queued":
+            return False
+        self.status = "cancelled"
+        self.progress = "已取消"
+        self.ended = time.time()
+        return True
+
+    def reset_for_retry(self):
+        self.status = "queued"
+        self.progress = "排队中"
+        self.error = None
+        self.started = time.time()
+        self.ended = None
+
+    def _say(self, line):
+        text = line.rstrip()
+        self.log.append(text)
+        if len(self.log) > 3000:
+            self.log = self.log[-2200:]
+        self._extract_progress(text)
+
+    def _extract_progress(self, line):
+        command = re.match(r"^\$ (.+)", line)
+        if command:
+            self.progress = "正在：" + Path(command.group(1).split()[0]).name
+            return
+        ratio = re.search(r"(\d+)\s*/\s*(\d+)", line)
+        percent = re.search(r"(\d+(?:\.\d+)?)\s*%", line)
+        if ratio:
+            self.progress = f"进行中 {ratio.group(1)}/{ratio.group(2)}"
+        elif percent:
+            self.progress = f"进行中 {percent.group(1)}%"
+        elif "成片" in line:
+            self.progress = "即将完成"
+
+    def _kill_tree(self):
+        proc = self.proc
+        if not proc or proc.poll() is not None:
+            return
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                               capture_output=True, timeout=10)
+            else:
+                proc.kill()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def _read_output(self, proc):
+        """逐行读空管道。readline 是阻塞 API，用空闲超时兜底，避免 make-video 卡死后线程也卡死。"""
+        started = time.monotonic()
+        idle_deadline = started + self.READ_TIMEOUT
+        while True:
+            line = proc.stdout.readline()
+            if line:
+                self._say(line)
+                idle_deadline = time.monotonic() + self.READ_TIMEOUT
+                if time.monotonic() - started > self.TOTAL_TIMEOUT:
+                    raise TimeoutError(f"总超时 {self.TOTAL_TIMEOUT} 秒")
+                continue
+            if proc.poll() is not None:
+                return
+            if time.monotonic() >= idle_deadline:
+                raise TimeoutError(f"输出空闲超过 {self.READ_TIMEOUT} 秒")
+            time.sleep(0.1)
+
+    def _exec(self):
+        out = Path(self.out)
+        out.mkdir(parents=True, exist_ok=True)
+        cmd = ["node", str(SRC / "tools/make-video.mjs"),
+               "--repo", self.repo, "--out", str(out), "--jobs", self.jobs]
+        self._say("$ " + " ".join(cmd))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        proc = subprocess.Popen(cmd, cwd=str(SRC), env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", bufsize=1)
+        self.proc = proc
+        try:
+            self._read_output(proc)
+            code = proc.wait(timeout=15)
+        finally:
+            self.proc = None
+        if code != 0:
+            if code == 3:
+                reasons = [line for line in self.log
+                           if line.startswith("[出片失败]") or line.startswith("  原因：")]
+                raise RuntimeError("；".join(reason.replace("[出片失败]", "").strip()
+                                           for reason in reasons) or "拉取仓库失败，详见日志")
+            raise RuntimeError(f"make-video 退出码 {code}")
+
+        final = out / "renders/final.mp4"
+        if not final.exists():
+            raise RuntimeError("渲染完成但没找到 renders/final.mp4")
+        self.final = str(final)
+        self.progress = "校验成片"
+        self._probe(final)
+        self._grab_frames(final, out)
+        self.status = "done"
+        self.progress = "完成"
+        self._say(f"[完成] {final}")
+
+    def _probe(self, final):
+        try:
+            result = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries",
+                 "format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels",
+                 "-of", "json", str(final)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            self.probe = json.loads(result.stdout or "{}")
+        except Exception:
+            self.probe = {}
+
+    def _grab_frames(self, final, out):
+        shot_dir = out / "review"
+        shot_dir.mkdir(exist_ok=True)
+        self.frames = []
+        for stamp in (3.38, 5.62, 10.0, 13.5):
+            path = shot_dir / f"web_{stamp}.png"
+            try:
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(stamp),
+                                "-i", str(final), "-frames:v", "1", str(path)],
+                               capture_output=True, timeout=60)
+                if path.exists():
+                    self.frames.append(str(path))
+            except Exception:
+                pass
+
+    def to_dict(self, full=False):
+        data = {
+            "id": self.id, "repo": self.repo, "note": self.note, "out": self.out,
+            "status": self.status, "progress": self.progress, "error": self.error,
+            "final": self.final, "frames": self.frames,
+            "started": self.started, "ended": self.ended,
+            "probe": getattr(self, "probe", {}),
+        }
+        data["log"] = self.log if full else self.log[-20:]
+        return data
+
+
+def _batch_worker():
+    while True:
+        with LOCK:
+            if not BATCH["pending"]:
+                BATCH["thread"] = None
+                return
+            item = BATCH["pending"].pop(0)
+        if item.status == "cancelled":
+            continue
+        item.run()
+
+
+def _start_batch_worker():
+    with LOCK:
+        if BATCH["thread"] and BATCH["thread"].is_alive():
+            return
+        thread = threading.Thread(target=_batch_worker, name="gtv-batch", daemon=True)
+        BATCH["thread"] = thread
+    thread.start()
+
+
+def _batch_status():
+    with LOCK:
+        return [item.to_dict() for item in BATCH["items"]]
+
+
+def _cancel_batch():
+    with LOCK:
+        cancelled = sum(item.cancel_if_queued() for item in BATCH["pending"])
+        BATCH["pending"].clear()
+        running = sum(item.status == "running" for item in BATCH["items"])
+    return {"cancelled": cancelled, "running_untouched": running}
+
+
+def _retry_batch(item_id):
+    with LOCK:
+        item = next((entry for entry in BATCH["items"] if entry.id == item_id), None)
+        if not item:
+            return None
+        if item.status in ("queued", "running"):
+            return {"error": "任务已排队或正在运行"}
+        item.reset_for_retry()
+        if item not in BATCH["pending"]:
+            BATCH["pending"].append(item)
+    _start_batch_worker()
+    return item.to_dict()
 
 
 def _sys_proxy():
@@ -399,6 +628,9 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 return self._json([j.to_dict(full) for j in JOBS.values()])
 
+        if p == "/api/batch/status":
+            return self._json({"items": _batch_status()})
+
         if p == "/api/frame":
             f = q.get("p", [""])[0]
             fp = Path(f).resolve()
@@ -422,6 +654,71 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             self.rfile.read(n)
             return self._json(net_check())
+
+        if u.path == "/api/batch":
+            n = int(self.headers.get("Content-Length", 0))
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except Exception:
+                return self._json({"error": "请求体不是合法 JSON"}, 400)
+            raw_items = body.get("items")
+            if raw_items is None:
+                lines = str(body.get("text") or "").splitlines()
+            else:
+                lines = [str(item) for item in raw_items]
+            parsed = []
+            for line in lines:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                fields = line.split()
+                repo = fields[0]
+                note = " ".join(fields[1:])
+                name = (body.get("prefix") or "").strip()
+                slug = repo.rstrip("/").split("/")[-1].replace(".git", "")
+                name = "".join(c for c in (name + slug) if c.isalnum() or c in "-_.")
+                if not name:
+                    continue
+                # 同名工程按批量顺序追加序号，避免覆盖已有素材。
+                candidate = name
+                serial = 2
+                with LOCK:
+                    used = {Path(item.out).name for item in BATCH["items"]} | {Path(job.out).name for job in JOBS.values()}
+                while (ROOT / candidate).exists() or candidate in used:
+                    candidate = f"{name}-{serial}"
+                    serial += 1
+                parsed.append((repo, ROOT / candidate, note))
+
+            if not parsed:
+                return self._json({"error": "没有可用的仓库地址"}, 400)
+            jobs = str(body.get("jobs", "4"))
+            created = []
+            with LOCK:
+                for repo, out, note in parsed:
+                    item = BatchJob(repo, out, jobs, note)
+                    BATCH["items"].append(item)
+                    BATCH["pending"].append(item)
+                    created.append(item.to_dict())
+            _start_batch_worker()
+            return self._json({"items": created}, 201)
+
+        if u.path == "/api/batch/cancel":
+            n = int(self.headers.get("Content-Length", 0))
+            self.rfile.read(n)
+            return self._json(_cancel_batch())
+
+        if u.path == "/api/batch/retry":
+            n = int(self.headers.get("Content-Length", 0))
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except Exception:
+                return self._json({"error": "请求体不是合法 JSON"}, 400)
+            result = _retry_batch(str(body.get("id") or ""))
+            if result is None:
+                return self._json({"error": "找不到批量任务"}, 404)
+            if result.get("error"):
+                return self._json(result, 409)
+            return self._json(result)
 
         if u.path != "/api/run":
             self.send_response(404)

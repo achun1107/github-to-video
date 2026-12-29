@@ -4,6 +4,7 @@
   python tools/mix.py <工程目录>
   python tools/mix.py <工程目录> --music audio/bgm/edm-cut.wav --music-gain 0.22 --vo-gain 1.35 --duck
   python tools/mix.py <工程目录> --music x.mp3 --lufs -14 --tp -1.0 --no-vo
+  python tools/mix.py <工程目录> --blank      # 留白版：保留人声+SFX，去掉 BGM
 
 三层电平：
   人声    --vo-gain    1.35   ← 解说是主体，这次整体抬了 2.6 dB
@@ -48,6 +49,12 @@ def main():
     duck = "--duck" in a
     use_vo = "--no-vo" not in a
     music_path = sopt("--music", None)
+    blank = "--blank" in a
+    if blank:
+        # 留白版直接省掉 BGM 输入，而不是把音量压到 0。
+        # 这样避免无意义的解码/循环，且其余增益、侧链与压缩参数完全复用原链路。
+        music_path = None
+        music_gain = 0.0
 
     raw = proj / "renders/raw.mp4"
     if not raw.exists():
@@ -74,9 +81,10 @@ def main():
         idx += 1
 
     if score.exists():
-        inputs += ["-i", str(score)]
-        score_idx = idx
-        idx += 1
+        if not blank:
+            inputs += ["-i", str(score)]
+            score_idx = idx
+            idx += 1
 
     if use_vo:
         for p in (vo1, vo2):
@@ -162,6 +170,7 @@ def main():
     else:
         out_label = "[a]"
 
+    out = proj / "renders/final-blank.mp4" if blank else proj / "renders/final.mp4"
     cmd = ["ffmpeg", "-hide_banner", "-y"] + inputs + [
         "-filter_complex", ";".join(filters),
         "-map", "0:v", "-map", out_label,
@@ -170,7 +179,8 @@ def main():
     ]
     print(" ".join(cmd))
     subprocess.run(cmd, check=True)
-    print(f"done {out}  video={end:.2f}s audio={dur(out):.2f}s  duck={'on' if duck else 'off'} vo_gain={vo_gain}")
+    print(f"done {out}  video={end:.2f}s audio={dur(out):.2f}s  blank={'on' if blank else 'off'} "
+          f"duck={'on' if duck and music_idx is not None else 'off'} vo_gain={vo_gain}")
 
 
 if __name__ == "__main__":

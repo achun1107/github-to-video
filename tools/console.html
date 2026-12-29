@@ -72,6 +72,41 @@
   button.go2:hover:not(:disabled){color:var(--ink2); border-color:var(--ink3)}
   button.go2:disabled{cursor:not-allowed; opacity:.6}
 
+  .batch{margin-top:18px; padding-top:16px; border-top:1px solid var(--line)}
+  .batch h3{font-size:12px; margin:0 0 8px; color:var(--ink2); font-weight:600}
+  .batch textarea{
+    width:100%; min-height:92px; padding:10px; resize:vertical;
+    background:var(--panel2); border:1px solid var(--line); border-radius:9px;
+    color:var(--ink); font:12px/1.6 ui-monospace,Consolas,monospace; outline:none;
+  }
+  .batch textarea:focus{border-color:var(--accent)}
+  .batch-actions{display:flex; gap:8px; margin-top:8px}
+  .batch-actions button{
+    flex:1; padding:8px; border:1px solid var(--line); border-radius:8px;
+    background:var(--panel2); color:var(--ink); cursor:pointer; font-size:12px;
+  }
+  .batch-actions button:hover{border-color:var(--accent)}
+  .batch-list{margin-top:10px; display:none}
+  .batch-list.on{display:block}
+  .batch-item{border:1px solid var(--line); border-radius:8px; padding:8px 9px; margin-bottom:7px; background:var(--panel)}
+  .batch-item .top{display:flex; align-items:center; gap:7px}
+  .batch-item .name{
+    font:12px/1.4 ui-monospace,Consolas,monospace; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap;
+  }
+  .batch-item .state{margin-left:auto; font-size:11px; color:var(--mute)}
+  .batch-item .state.done{color:var(--green)}
+  .batch-item .state.running{color:var(--gold)}
+  .batch-item .state.failed{color:var(--accent)}
+  .batch-item .line{
+    margin-top:3px; font-size:11px; color:var(--mute);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .batch-item .ops{margin-top:5px; display:flex; justify-content:flex-end; gap:7px}
+  .batch-item .ops button{border:0; background:transparent; color:var(--mute); cursor:pointer; font-size:11px}
+  .batch-item .ops button:hover{color:var(--accent)}
+  .batch-item .ops button:disabled{opacity:.4; cursor:not-allowed}
+
   .hint{
     margin-top:12px; font-size:12px; color:var(--mute); line-height:1.7;
   }
@@ -213,6 +248,18 @@
       <code>renders/final.mp4</code>，18 秒 / 1080×1920 / 30fps。<br>
       截图、配音、混音全自动；已存在的工程会复用素材。
     </div>
+
+    <div class="batch">
+      <h3>批量生成</h3>
+      <textarea id="batchText" spellcheck="false" placeholder="每行一条，可加备注：
+# 注释行会被忽略
+https://github.com/owner/repo 项目备注"></textarea>
+      <div class="batch-actions">
+        <button id="batchGo">批量生成</button>
+        <button id="batchCancel">取消队列</button>
+      </div>
+      <div class="batch-list" id="batchList"></div>
+    </div>
   </section>
 
   <!-- 中：日志 -->
@@ -243,6 +290,7 @@ const $ = s => document.querySelector(s);
 const logEl = $('#log'), previewEl = $('#preview'), histEl = $('#hist');
 const liveEl = $('#live'), midTitle = $('#midtitle');
 let curJob = null, pollTimer = null, lastLen = 0;
+let batchVisible = false;
 
 /* ---------- 日志渲染 ---------- */
 function esc(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
@@ -306,6 +354,7 @@ async function tick(){
       if (j.status === 'done') showResult(j);
       else if (j.status === 'failed') showError(j);
     }
+    await loadBatch();
     await loadHist();
   }catch(e){ /* 服务没起 */ }
 }
@@ -314,6 +363,71 @@ function shortRepo(u){
   const m = String(u).match(/github\.com\/([^\/]+\/[^\/]+)/);
   return m ? m[1].replace(/\.git$/,'') : u;
 }
+
+/* ---------- 批量任务 ---------- */
+function batchState(s){
+  return ({queued:'排队', running:'生成中', done:'完成', failed:'失败', cancelled:'已取消'})[s] || s;
+}
+
+function renderBatch(items){
+  const box = $('#batchList');
+  box.classList.toggle('on', batchVisible || items.length > 0);
+  if (!items.length){
+    box.innerHTML = '<div class="line" style="padding:4px">还没有批量任务。</div>';
+    return;
+  }
+  box.innerHTML = items.map(item => {
+    const text = item.error ? esc(item.error) : esc(item.progress || item.status);
+    const retryable = ['failed', 'cancelled', 'done'].includes(item.status);
+    const link = item.final
+      ? `<a href="/api/video?p=${encodeURIComponent(item.final)}" target="_blank" style="color:var(--mute);font-size:11px;text-decoration:none">查看</a>` : '';
+    return `<div class="batch-item">
+      <div class="top">
+        <span class="name">${esc(shortRepo(item.repo))}${item.note ? ' · ' + esc(item.note) : ''}</span>
+        <span class="state ${item.status}">${batchState(item.status)}</span>
+      </div>
+      <div class="line" title="${text}">${text}</div>
+      <div class="ops"><button data-retry="${item.id}" ${retryable ? '' : 'disabled'}>重试</button>${link}</div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-retry]').forEach(btn => btn.onclick = async () => {
+    btn.disabled = true;
+    await fetch('/api/batch/retry', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({id: btn.dataset.retry})
+    });
+  });
+}
+
+async function loadBatch(){
+  const r = await fetch('/api/batch/status');
+  const payload = await r.json();
+  renderBatch(payload.items || []);
+}
+
+$('#batchGo').onclick = async () => {
+  const text = $('#batchText').value;
+  if (!text.trim()) return;
+  $('#batchGo').disabled = true;
+  try{
+    const r = await fetch('/api/batch', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text, jobs: $('#jobs').value})
+    });
+    const payload = await r.json();
+    if (payload.error) throw new Error(payload.error);
+    batchVisible = true;
+    renderBatch(payload.items || []);
+  }catch(e){
+    renderBatch([{repo:'批量请求失败：' + e.message, status:'failed', progress:'', error:e.message}]);
+  }finally{
+    $('#batchGo').disabled = false;
+  }
+};
+
+$('#batchCancel').onclick = async () => {
+  await fetch('/api/batch/cancel', {method:'POST'});
+};
 
 /* ---------- 结果展示 ---------- */
 function fmtSpec(p){
