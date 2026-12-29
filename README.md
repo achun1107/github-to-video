@@ -63,6 +63,8 @@ python tools/publish-kit.py --proj .        # publish/cover.jpg + publish/copy.t
 `publish-kit.py` 输出刻意保持三行：标题（≤24 个中文视觉宽度，含话题标签和完整仓库名）、
 正文（是什么/解决什么/为什么现在值得看）、话题（固定不超过 5 个）。标题不塞钩子，
 是因为钩子已经由封面大字承担；完整仓库名保留在标题里，平台搜索更容易命中。
+封面默认取 0.5 秒的钩子卡帧，并裁掉底部解说字幕；不再二次叠字，避免重复标题、
+出框和遮挡成片元素。仓库根的 `assets/repo.png` 现在会带占位哨兵，新工程必须重新截图。
 
 > `extract-content.mjs` 是纯规则解析，目前只认 VitePress 风格的 `index.md`
 > frontmatter（`hero:` / `features:` 缩进结构）。普通 GitHub 仓库抽不出
@@ -95,6 +97,20 @@ python tools/batch-all.py --limit 100
 全流程幂等，断了可以续跑。
 
 **实测成本**：单条约 87 秒，100 条约 2.4 小时，占用 0.5 GB。
+
+### 磁盘清理
+
+工程占空间的大头不是成片（`final.mp4` 才 2.8 MB），是克隆下来的仓库
+（`_repos/`，大仓库一条就几百 MB）和混音中间件（`raw.mp4` + `score.wav`，约 6 MB）。
+
+```bash
+python tools/cleanup.py --root D:\DSH\achun            # dry-run，只看能省多少
+python tools/cleanup.py --root D:\DSH\achun --apply    # 删 _repos/（随时能重新 clone）
+python tools/cleanup.py --root D:\DSH\achun --apply --deep   # 连 raw.mp4/score.wav 一起删
+```
+
+`--deep` 删掉的是**重混音的输入**：删了就不能再改电平重出一版，只能重新渲染。
+发布前确认不再改再 `--deep`。成片、配音、字幕、封面、发布包永不删。
 
 ---
 
